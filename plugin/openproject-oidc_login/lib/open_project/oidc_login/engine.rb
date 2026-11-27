@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+
+require "open_project/plugins"
+
+module OpenProject::OidcLogin
+  class Engine < ::Rails::Engine
+    engine_name :openproject_oidc_login
+
+    include OpenProject::Plugins::ActsAsOpEngine
+
+    register "openproject-oidc_login",
+             author_url: "https://example.com",
+             bundled: false
+
+    # NOTE: we deliberately do NOT use OpenProject::Plugins::AuthPlugin.
+    # Its provider registry (AuthPlugin.providers) is filtered by
+    # EnterpriseToken.allows_to?(:sso_auth_providers), so any provider registered
+    # there is ignored in the Community Edition. We mount our own OmniAuth
+    # middleware instead and reuse the core callback (/auth/:provider/callback).
+    initializer "openproject_oidc_login.middleware" do |app|
+      if OidcLoginCore::Config.enabled?
+        if OidcLoginCore::Config.allow_http?
+          # DEV ONLY: allow OIDC discovery over plain http (e.g. local Keycloak).
+          require "swd"
+          SWD.url_builder = URI::HTTP
+        end
+
+        app.config.middleware.use ::OmniAuth::Builder do
+          provider OidcLoginCore::Strategy, OidcLoginCore::Config.strategy_options
+        end
+      else
+        Rails.logger.info { "[oidc_login] disabled (set OIDC_LOGIN_ENABLED, _ISSUER, _CLIENT_ID)" }
+      end
+    end
+
+    config.to_prepare do
+      # Loading the listener classes registers them with OpenProject::Hook.
+      ::OpenProject::OidcLogin::Hooks::LoginButtonHook
+      ::OpenProject::OidcLogin::Hooks::UserAuthorizedHook
+    end
+  end
+end

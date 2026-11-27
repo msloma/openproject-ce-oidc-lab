@@ -1,0 +1,2 @@
+# Loaded automatically by OpenProject's Gemfile (Gemfile.plugins glob).
+gem "openproject-oidc_login", path: "/app/vendor/plugins/openproject-oidc_login"

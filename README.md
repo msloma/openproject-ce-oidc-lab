@@ -1,0 +1,110 @@
+# OpenProject CE + Keycloak + plugin OIDC (lab)
+
+Ambiente di test locale per un login OIDC custom su **OpenProject Community Edition**:
+
+| Servizio | URL | Credenziali |
+|---|---|---|
+| OpenProject CE 18 + plugin `openproject-oidc_login` | http://localhost:8080 | `admin` / `admin` (account locale d'emergenza) |
+| Keycloak 26 (realm `openproject` importato) | http://keycloak.localhost:8081 | `admin` / `admin` |
+| Utenti di test Keycloak | — | `alice`/`alice` (op-developers, other-team), `bob`/`bob` (op-managers), `carol`/`carol` (nessun gruppo) |
+
+## Avvio
+
+```bash
+docker compose up -d --build      # la prima build/avvio di OpenProject richiede qualche minuto
+./scripts/smoke-test.sh           # discovery, plugin caricato, bottone sulla pagina di login
+```
+
+Poi su http://localhost:8080/login → **"Continua con Keycloak (dev)"** → login come `alice`.
+
+Atteso:
+- utente creato al primo accesso (JIT) e attivato, senza passare dall'auto-registrazione
+- gruppi `op-developers` creati in OpenProject e membership assegnata; `other-team` ignorato (non ha prefisso `op-`)
+- secondo login: stesso utente (match su `sub` → `oidc_login:<sub>`)
+- togli `alice` da `op-developers` in Keycloak → al login successivo viene rimossa dal gruppo
+
+> `*.localhost` è risolto a 127.0.0.1 da Chrome e Firefox. Se il tuo browser non lo fa, aggiungi
+> `127.0.0.1 keycloak.localhost` a `/etc/hosts`.
+
+## Passare a Microsoft Entra ID
+
+```bash
+cp env/entra.env.example env/entra.env     # compila tenant, client id/secret, mappa gruppi
+OIDC_ENV_FILE=env/entra.env docker compose up -d openproject
+```
+
+Le istruzioni per l'App Registration sono in testa a `env/entra.env.example`. Note su Entra:
+- `OIDC_LOGIN_UID_CLAIM=oid`: il `sub` di Entra è diverso per ogni app, `oid` è l'id stabile dell'utente
+- il claim `groups` contiene gli **object id** dei gruppi → usa `OIDC_LOGIN_GROUP_MAP`
+- oltre ~200 gruppi Entra non mette i gruppi nel token (overage → Graph): il plugin lo logga ma non lo gestisce
+
+## Come funziona il plugin
+
+```
+/login ── bottone (hook view_account_login_auth_provider)
+   └─► GET  /oidc_login/start      pagina intermedia: CSP form-action += origin IdP, auto-submit
+        └─► POST /auth/oidc_login  middleware OmniAuth del plugin (CSRF, state, nonce) → redirect IdP
+             └─► GET /auth/oidc_login/callback
+                  ├─ strategy: code → token, verifica firma id_token (JWKS da discovery), claim
+                  └─ core OmniAuthLoginController → Authentication::OmniauthService
+                       ├─ trova/crea utente, link AuthProvider "oidc_login"
+                       ├─ hook omniauth_user_authorized → GroupSync (solo gruppi "op-*")
+                       └─ login sessione OpenProject
+```
+
+**Perché non usa `OpenProject::Plugins::AuthPlugin`:** nel core, `AuthPlugin.providers` filtra ogni
+provider con `EnterpriseToken.allows_to?(:sso_auth_providers)`. Un plugin registrato lì verrebbe
+ignorato in CE. Il plugin monta quindi un proprio middleware OmniAuth e riusa solo la callback e i
+servizi di provisioning del core, che non hanno questo controllo. Il codice Enterprise non viene toccato.
+
+### Configurazione (variabili `OIDC_LOGIN_*`)
+
+| Variabile | Default | Note |
+|---|---|---|
+| `ENABLED` | `false` | attiva il plugin |
+| `ISSUER`, `CLIENT_ID`, `CLIENT_SECRET` | — | obbligatori |
+| `DISPLAY_NAME` | `Single Sign-On` | testo del bottone |
+| `SCOPE` | `openid email profile` | |
+| `UID_CLAIM` | `sub` | `oid` per Entra |
+| `LOGIN_CLAIM` | `preferred_username` | |
+| `EMAIL_CLAIMS` | `email,upn,preferred_username` | primo valorizzato |
+| `CLIENT_AUTH_METHOD` | `basic` | `post` = client_secret_post |
+| `PROMPT` | — | es. `select_account`, `login` |
+| `GROUP_SYNC` / `GROUP_PREFIX` / `GROUP_CREATE` | `false` / `op-` / `true` | gestisce solo gruppi col prefisso |
+| `GROUP_MAP` | — | JSON `{"valore-claim":"nome-gruppo-OP"}` |
+| `GROUPS_CLAIM` | `groups` | |
+| `REDIRECT_URI` | da host name OP | override se dietro proxy particolare |
+| `ADDITIONAL_FORM_ACTION_URLS` | — | origin extra per CSP |
+| `ALLOW_HTTP` | `false` | **solo dev**: discovery su http |
+
+## Test
+
+```bash
+cd plugin/openproject-oidc_login && ruby -Ilib test/config_test.rb   # unit test logica config/mappa gruppi
+```
+
+Prossimi test da aggiungere: request spec dentro la suite di OpenProject (plugin in `Gemfile.plugins`
+nel checkout di sviluppo di `opf/openproject`) con WebMock per discovery/token/userinfo, oppure
+end-to-end con Playwright contro questo compose.
+
+## Cosa manca (TODO prima di andare in produzione)
+
+- **Logout lato IdP (RP-initiated):** oggi il logout chiude solo la sessione OpenProject
+- **PKCE:** la strategy OIDC inclusa in OpenProject non lo supporta; il client resta confidenziale con secret
+- **Direct login** (`omniauth_direct_login_provider`): il core cerca i provider in `AuthPlugin` → serve un redirect custom
+- **Disattivazione login con password:** possibile anche in CE, tenendo un admin locale d'emergenza
+- **Overage dei gruppi Entra** via Microsoft Graph
+- **HTTPS** davanti a OpenProject (`OPENPROJECT_HTTPS=true`) e `ALLOW_HTTP=false`
+- Hardening: rate limiting, audit log, test di sicurezza sul flusso
+
+## Rischio di upgrade
+
+Il plugin si appoggia su API interne del core. Verificale a ogni major di OpenProject:
+- route `/auth/:provider/callback` → `OmniAuthLoginController#callback`
+- `Authentication::OmniauthService`, `PluginAuthProvider`, `UserAuthProviderLink.with_identity_url`
+- hook `view_account_login_auth_provider` e `omniauth_user_authorized`
+- `Groups::CreateService`, `Groups::UpdateService` (`add_user_ids` / `remove_user_ids`)
+- `append_content_security_policy_directives`, controller Stimulus `omniauth-direct-login`
+- gem `opf/omniauth-openid-connect`
+
+Scritto e verificato sul codice sorgente di OpenProject `dev` del 27/11/2026 (serie 18.x).

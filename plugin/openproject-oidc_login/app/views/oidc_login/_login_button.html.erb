@@ -1,0 +1,11 @@
+<% if OidcLoginCore::Config.enabled? %>
+  <%= render(Primer::Beta::Button.new(tag: :a,
+                                      href: oidc_login_start_path(back_url: params[:back_url].presence),
+                                      block: true,
+                                      classes: "auth-provider auth-provider-#{OidcLoginCore::Config::SLUG}",
+                                      data: { turbo: false })) do %>
+    <span class="auth-provider-name">
+      <%= t("account.continue_with_provider", name: OidcLoginCore::Config.display_name) %>
+    </span>
+  <% end %>
+<% end %>

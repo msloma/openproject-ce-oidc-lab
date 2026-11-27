@@ -1,0 +1,18 @@
+<% html_title t(:label_login) %>
+
+<div id="login-form" class="form -bordered">
+  <h1><%= t(:label_login) %></h1>
+  <hr class="form--separator">
+  <p><%= t("account.omniauth_direct_login_redirecting") %></p>
+  <%# The omniauth-direct-login Stimulus controller (core) auto-submits the form. %>
+  <%= form_tag "#{OpenProject::Configuration.rails_relative_url_root}/auth/#{OidcLoginCore::Config::SLUG}",
+               method: :post,
+               authenticity_token: true,
+               id: "oidc-login-start-form",
+               data: { turbo: false, controller: "omniauth-direct-login" } do %>
+    <% if @back_url.present? %>
+      <%= hidden_field_tag :origin, @back_url %>
+    <% end %>
+    <%= submit_tag t("account.omniauth_direct_login_continue"), class: "button -highlight" %>
+  <% end %>
+</div>

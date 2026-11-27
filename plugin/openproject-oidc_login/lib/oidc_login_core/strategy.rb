@@ -1,0 +1,103 @@
+# frozen_string_literal: true
+
+require "base64"
+require "json"
+require "omniauth/openid_connect"
+
+module OidcLoginCore
+  # OmniAuth strategy built on the OIDC strategy already bundled with OpenProject
+  # (opf/omniauth-openid-connect). It only adds:
+  #   * configurable uid / login / email claims
+  #   * merged id_token + userinfo claims in extra.raw_info (Entra puts groups and
+  #     oid only in the id_token, Keycloak can put them in both)
+  #   * lazy redirect_uri + AuthProvider record creation (needs the database)
+  #
+  # Its auth hash is consumed by OpenProject core's OmniAuthLoginController via
+  # the regular /auth/:provider/callback route.
+  class Strategy < ::OmniAuth::Strategies::OpenIDConnect
+    option :name, Config::SLUG
+
+    def request_phase
+      prepare!
+      super
+    end
+
+    def callback_phase
+      prepare!
+      super
+    end
+
+    def uid
+      claims[Config.uid_claim].presence&.to_s || super
+    end
+
+    def info
+      base = super
+      base.merge(
+        uid:,
+        login: claims[Config.login_claim].presence,
+        email: Config.email_claims.lazy.map { |c| claims[c].presence }.find(&:itself) || base[:email],
+        first_name: claims["given_name"].presence || base[:first_name],
+        last_name: claims["family_name"].presence || base[:last_name]
+      ).compact
+    end
+
+    def extra
+      warn_on_group_overage
+      super.merge(raw_info: claims)
+    end
+
+    # id_token claims, overridden by userinfo claims.
+    # The id_token signature/issuer/audience/nonce were already verified by the
+    # parent strategy (discovery: true => verify_id_token: true).
+    def claims
+      @claims ||= id_token_claims.merge(userinfo_claims)
+    end
+
+    private
+
+    def prepare!
+      options.client_options.redirect_uri ||= Config.redirect_uri
+      ensure_auth_provider!
+    end
+
+    # OpenProject links users to providers through AuthProvider records
+    # (UserAuthProviderLink). Without one, user creation raises RecordNotFound.
+    def ensure_auth_provider!
+      ::PluginAuthProvider.find_or_create_by!(slug: Config::SLUG) do |provider|
+        provider.display_name = Config.display_name
+        provider.available = true
+        provider.creator = ::User.system
+      end
+    end
+
+    def userinfo_claims
+      user_info.raw_attributes.to_h.transform_keys(&:to_s)
+    rescue StandardError => e
+      ::Rails.logger.warn { "[oidc_login] userinfo not available: #{e.message}" }
+      {}
+    end
+
+    def id_token_claims
+      raw = access_token.id_token
+      return {} if raw.blank?
+
+      payload = raw.split(".")[1].to_s
+      payload += "=" * ((4 - (payload.length % 4)) % 4)
+      JSON.parse(Base64.urlsafe_decode64(payload))
+    rescue StandardError => e
+      ::Rails.logger.warn { "[oidc_login] could not decode id_token claims: #{e.message}" }
+      {}
+    end
+
+    # Entra ID: above ~200 groups the token contains a pointer to Graph instead
+    # of the groups claim. Not handled in this skeleton.
+    def warn_on_group_overage
+      return unless claims.dig("_claim_names", Config.groups_claim)
+
+      ::Rails.logger.warn do
+        "[oidc_login] groups overage for uid=#{uid}: groups must be fetched from Microsoft Graph (not implemented)"
+      end
+    end
+  end
+end

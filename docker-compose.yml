@@ -1,0 +1,58 @@
+# OpenProject CE + Keycloak + openproject-oidc_login, ready for local tests.
+#
+#   docker compose up -d --build
+#   OpenProject: http://localhost:8080        (admin / admin, change it on first login)
+#   Keycloak:    http://keycloak.localhost:8081 (admin / admin)
+#
+# Switch to Microsoft Entra ID:  OIDC_ENV_FILE=env/entra.env docker compose up -d
+#
+# Why "keycloak.localhost"? The OIDC issuer must be identical for the browser and
+# for OpenProject's back-channel calls (discovery, token, JWKS). Browsers resolve
+# *.localhost to 127.0.0.1 (-> published port 8081); inside the compose network the
+# same name is a network alias of the Keycloak container, listening on 8081 too.
+
+name: op-oidc-lab
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.4}
+    command: ["start-dev", "--import-realm", "--http-port=8081"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://keycloak.localhost:8081
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./keycloak/realm-openproject.json:/opt/keycloak/data/import/realm-openproject.json:ro
+    networks:
+      default:
+        aliases:
+          - keycloak.localhost
+
+  openproject:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        OPENPROJECT_VERSION: ${OPENPROJECT_VERSION:-18}
+    image: op-oidc-lab/openproject:local
+    depends_on:
+      - keycloak
+    ports:
+      - "8080:80"
+    environment:
+      SECRET_KEY_BASE: dev-only-secret-key-base-change-me
+      OPENPROJECT_HOST__NAME: localhost:8080
+      OPENPROJECT_HTTPS: "false"
+      OPENPROJECT_DEFAULT__LANGUAGE: it
+    env_file:
+      - ${OIDC_ENV_FILE:-env/keycloak.env}
+    volumes:
+      - pgdata:/var/openproject/pgdata
+      - assets:/var/openproject/assets
+
+volumes:
+  pgdata:
+  assets:
