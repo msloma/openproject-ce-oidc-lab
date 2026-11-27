@@ -8,6 +8,8 @@ module OpenProject::OidcLogin
       def omniauth_user_authorized(context)
         auth_hash = context[:auth_hash]
         return unless auth_hash && auth_hash["provider"].to_s == OidcLoginCore::Config::SLUG
+
+        remember_id_token(context[:controller], auth_hash)
         return unless OidcLoginCore::Config.group_sync?
 
         user = find_user(auth_hash)
@@ -24,6 +26,19 @@ module OpenProject::OidcLogin
       end
 
       private
+
+      # Raw id_token for id_token_hint on logout (RP-initiated logout).
+      # Kept across the login session reset by Patches::LoginServicePatch.
+      def remember_id_token(controller, auth_hash)
+        return unless controller
+
+        id_token = auth_hash.dig("credentials", "id_token")
+        if id_token.present?
+          controller.session[OidcLoginCore::Logout::SESSION_KEY] = id_token
+        else
+          controller.session.delete(OidcLoginCore::Logout::SESSION_KEY)
+        end
+      end
 
       def find_user(auth_hash)
         external_id = auth_hash.dig("info", "uid") || auth_hash["uid"]

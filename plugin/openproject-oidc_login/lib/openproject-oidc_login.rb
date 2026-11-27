@@ -9,6 +9,7 @@ core_dir = File.expand_path("oidc_login_core", __dir__)
 Rails.autoloaders.main.ignore(core_dir) if defined?(Rails) && Rails.respond_to?(:autoloaders)
 
 require_relative "oidc_login_core/config"
+require_relative "oidc_login_core/logout"
 require_relative "oidc_login_core/strategy"
 
 require "open_project/oidc_login"
