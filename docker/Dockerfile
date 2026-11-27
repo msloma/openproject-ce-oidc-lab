@@ -1,6 +1,6 @@
 # OpenProject Community Edition + openproject-oidc_login plugin.
 # Pattern from the official docs ("OpenProject plugins" in the Docker installation guide).
-ARG OPENPROJECT_VERSION=18
+ARG OPENPROJECT_VERSION=18-rc
 FROM openproject/openproject:${OPENPROJECT_VERSION}
 
 COPY plugin/openproject-oidc_login /app/vendor/plugins/openproject-oidc_login

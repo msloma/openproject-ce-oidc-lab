@@ -36,7 +36,7 @@ services:
       context: .
       dockerfile: docker/Dockerfile
       args:
-        OPENPROJECT_VERSION: ${OPENPROJECT_VERSION:-18}
+        OPENPROJECT_VERSION: ${OPENPROJECT_VERSION:-18-rc}
     image: op-oidc-lab/openproject:local
     depends_on:
       - keycloak
