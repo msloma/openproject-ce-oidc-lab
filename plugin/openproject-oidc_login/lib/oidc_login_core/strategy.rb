@@ -17,12 +17,18 @@ module OidcLoginCore
   class Strategy < ::OmniAuth::Strategies::OpenIDConnect
     option :name, Config::SLUG
 
+    # The middleware is mounted before the compatibility check runs, so a plugin
+    # switched off by the check still has to refuse logins here.
     def request_phase
+      return fail!(:oidc_login_unavailable) unless Config.enabled?
+
       prepare!
       super
     end
 
     def callback_phase
+      return fail!(:oidc_login_unavailable) unless Config.enabled?
+
       prepare!
       super
     end

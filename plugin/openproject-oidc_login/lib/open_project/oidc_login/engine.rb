@@ -18,7 +18,7 @@ module OpenProject::OidcLogin
     # there is ignored in the Community Edition. We mount our own OmniAuth
     # middleware instead and reuse the core callback (/auth/:provider/callback).
     initializer "openproject_oidc_login.middleware" do |app|
-      if OidcLoginCore::Config.enabled?
+      if OidcLoginCore::Config.configured?
         if OidcLoginCore::Config.allow_http?
           # DEV ONLY: allow OIDC discovery over plain http (e.g. local Keycloak).
           require "swd"
@@ -34,6 +34,11 @@ module OpenProject::OidcLogin
     end
 
     config.to_prepare do
+      # Before the patches are applied: a prepended patch would otherwise hide
+      # a core method that no longer exists.
+      ::OpenProject::OidcLogin::CompatibilityCheck.boot!
+      next if OidcLoginCore::Compatibility.blocked?
+
       # Loading the listener classes registers them with OpenProject::Hook.
       ::OpenProject::OidcLogin::Hooks::LoginButtonHook
       ::OpenProject::OidcLogin::Hooks::UserAuthorizedHook
@@ -45,6 +50,11 @@ module OpenProject::OidcLogin
         ::AccountController <= ::OpenProject::OidcLogin::Patches::AccountControllerPatch
       ::Users::LoginService.prepend(::OpenProject::OidcLogin::Patches::LoginServicePatch) unless
         ::Users::LoginService <= ::OpenProject::OidcLogin::Patches::LoginServicePatch
+    end
+
+    # Routes are only loaded once initialization is done.
+    config.after_initialize do
+      ::OpenProject::OidcLogin::CompatibilityCheck.boot_routes!
     end
   end
 end

@@ -2,6 +2,7 @@
 
 require "json"
 require "uri"
+require_relative "compatibility"
 
 module OidcLoginCore
   # All configuration comes from OIDC_LOGIN_* environment variables.
@@ -24,8 +25,14 @@ module OidcLoginCore
       value.nil? ? default : TRUE_VALUES.include?(value.downcase)
     end
 
-    def enabled?(env: ENV)
+    # Configured by the environment. The boot-time compatibility check can still
+    # switch the plugin off, see #enabled?.
+    def configured?(env: ENV)
       flag("ENABLED", env:) && !issuer(env:).nil? && !client_id(env:).nil?
+    end
+
+    def enabled?(env: ENV)
+      configured?(env:) && !Compatibility.blocked?
     end
 
     def issuer(env: ENV)         = fetch("ISSUER", env:)

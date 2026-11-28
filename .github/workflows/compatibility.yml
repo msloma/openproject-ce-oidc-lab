@@ -1,0 +1,86 @@
+# Upgrade safety net for the openproject-oidc_login plugin.
+#
+#   unit           plain-Ruby tests (config, logout, compatibility machinery)
+#   openproject    builds the lab image on each OpenProject version, boots it with
+#                  Keycloak, runs `rake openproject_oidc_login:check`, the smoke test and
+#                  an end-to-end SSO login (scripts/e2e-login.sh).
+#
+# The `dev` image is OpenProject's nightly build: a failure there is an early
+# warning for the next release and does not block merging. The weekly schedule
+# catches core changes even when nobody touches this repository.
+name: compatibility
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin/openproject-oidc_login
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Unit tests
+        run: for test in test/*_test.rb; do echo "== $test"; ruby -Ilib "$test"; done
+
+  openproject:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - openproject_version: "18-rc"
+            experimental: false
+          - openproject_version: "dev"
+            experimental: true
+    continue-on-error: ${{ matrix.experimental }}
+    name: openproject ${{ matrix.openproject_version }}
+    env:
+      OPENPROJECT_VERSION: ${{ matrix.openproject_version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and start OpenProject + Keycloak
+        run: docker compose up -d --build
+
+      - name: Wait for OpenProject
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS -o /dev/null http://localhost:8080/health_checks/default; then
+              echo "OpenProject is up after $((i * 10))s"; exit 0
+            fi
+            sleep 10
+          done
+          echo "OpenProject did not become healthy in 15 minutes"; exit 1
+
+      - name: Compatibility check
+        run: docker compose exec -T openproject bash -lc 'cd /app && bundle exec rake openproject_oidc_login:check'
+
+      - name: Plugin not disabled at boot
+        run: |
+          docker compose exec -T openproject bash -lc \
+            'cd /app && bundle exec rails runner "c = OidcLoginCore::Compatibility; abort(%(disabled: #{c.blocked_reason})) if c.blocked?; puts :enabled"'
+
+      - name: Smoke test
+        run: ./scripts/smoke-test.sh
+
+      - name: End-to-end SSO login (alice), group sync, logout
+        run: ./scripts/e2e-login.sh
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 300 openproject
