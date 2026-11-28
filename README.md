@@ -31,7 +31,7 @@ Atteso:
 - gruppi `op-developers` creati in OpenProject e membership assegnata; `other-team` ignorato (non ha prefisso `op-`)
 - secondo login: stesso utente (match su `sub` → `oidc_login:<sub>`)
 - togli `alice` da `op-developers` in Keycloak → al login successivo viene rimossa dal gruppo
-- logout da OpenProject → redirect al logout di Keycloak e ritorno su http://localhost:8080/; il login
+- logout da OpenProject → redirect al logout di Keycloak e ritorno su https://localhost:8443/; il login
   successivo richiede di nuovo le credenziali (sessione Keycloak chiusa)
 
 > `*.localhost` è risolto a 127.0.0.1 da Chrome e Firefox. Se il tuo browser non lo fa, aggiungi
@@ -48,7 +48,7 @@ Le istruzioni per l'App Registration sono in testa a `env/entra.env.example`. No
 - `OIDC_LOGIN_UID_CLAIM=oid`: il `sub` di Entra è diverso per ogni app, `oid` è l'id stabile dell'utente
 - il claim `groups` contiene gli **object id** dei gruppi → usa `OIDC_LOGIN_GROUP_MAP`
 - oltre ~200 gruppi Entra non mette i gruppi nel token (overage → Graph): il plugin lo logga ma non lo gestisce
-- logout lato IdP: `post_logout_redirect_uri` (default `http://localhost:8080/`) deve essere tra i redirect URI dell'App Registration
+- logout lato IdP: `post_logout_redirect_uri` (default `https://localhost:8443/`) deve essere tra i redirect URI dell'App Registration
 
 ## HTTPS nel lab
 
