@@ -21,15 +21,9 @@ module OpenProject::OidcLogin
       C.enforce!(C.run(C.runtime_checks), logger: Rails.logger)
     end
 
-    # Routes, from config.after_initialize.
-    def boot_routes!
-      return unless run_at_boot?
-      return if C.blocked?
-
-      C.enforce!(C.run(C.route_checks(recognize: method(:recognize))), logger: Rails.logger)
-    end
-
-    # All checks, including the source greps. Returns the results.
+    # All checks, including routes and the source greps. Returns the results.
+    # Routes are not checked at boot: Rails 8 loads them lazily, after the
+    # initializers have run.
     def full_report(root: Rails.root)
       C.run(C.runtime_checks +
             C.route_checks(recognize: method(:recognize)) +

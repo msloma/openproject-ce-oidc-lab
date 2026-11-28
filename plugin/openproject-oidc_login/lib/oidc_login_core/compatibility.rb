@@ -11,6 +11,7 @@ module OidcLoginCore
   # Two kinds of checks:
   #   * runtime checks (#runtime_checks): constants, methods and arities. Cheap,
   #     run at every boot from the engine.
+  #   * route and translation checks (#route_checks, #i18n_checks): rake task only.
   #   * source checks (#source_checks): grep core sources for hook calls and
   #     params that cannot be seen by reflection. Run by the rake task
   #     `openproject_oidc_login:check` (and in CI), not at boot.
@@ -223,7 +224,7 @@ module OidcLoginCore
       ]
     end
 
-    # Needs loaded routes: run after initialization.
+    # Needs loaded routes: rake task / CI only (Rails 8 loads routes lazily).
     #   recognize: ->(path) { Rails.application.routes.recognize_path(path, method: :get) }
     def route_checks(recognize:)
       [

@@ -9,8 +9,10 @@ echo "1) Keycloak discovery (from host)"
 curl -fsS "$ISSUER/.well-known/openid-configuration" | grep -o '"issuer":"[^"]*"'
 
 echo "2) Keycloak discovery (from the OpenProject container, same issuer)"
-docker compose exec -T openproject curl -fsS "$ISSUER/.well-known/openid-configuration" \
-  | grep -o '"issuer":"[^"]*"'
+# Ruby, not curl: recent curl versions resolve *.localhost to 127.0.0.1 without asking DNS,
+# while OpenProject's back-channel (Ruby) uses the compose network alias.
+docker compose exec -T openproject ruby -rnet/http -e "puts Net::HTTP.get(URI(ARGV[0]))" \
+  "$ISSUER/.well-known/openid-configuration" | grep -o '"issuer":"[^"]*"'
 
 echo "3) Plugin loaded and enabled"
 docker compose exec -T openproject bash -lc \

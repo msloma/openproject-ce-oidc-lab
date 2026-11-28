@@ -17,6 +17,14 @@ module OpenProject::OidcLogin
     # EnterpriseToken.allows_to?(:sso_auth_providers), so any provider registered
     # there is ignored in the Community Edition. We mount our own OmniAuth
     # middleware instead and reuse the core callback (/auth/:provider/callback).
+    # Before the main autoloader is set up (Rails' finisher): lib/ is an eager
+    # load path for OpenProject plugins, but lib/oidc_login_core is plain Ruby
+    # loaded with require (see lib/openproject-oidc_login.rb).
+    initializer "openproject_oidc_login.zeitwerk_ignore" do
+      Rails.autoloaders.main.ignore(File.expand_path("../../oidc_login_core", __dir__),
+                                    File.expand_path("../../tasks", __dir__))
+    end
+
     initializer "openproject_oidc_login.middleware" do |app|
       if OidcLoginCore::Config.configured?
         if OidcLoginCore::Config.allow_http?
@@ -50,11 +58,6 @@ module OpenProject::OidcLogin
         ::AccountController <= ::OpenProject::OidcLogin::Patches::AccountControllerPatch
       ::Users::LoginService.prepend(::OpenProject::OidcLogin::Patches::LoginServicePatch) unless
         ::Users::LoginService <= ::OpenProject::OidcLogin::Patches::LoginServicePatch
-    end
-
-    # Routes are only loaded once initialization is done.
-    config.after_initialize do
-      ::OpenProject::OidcLogin::CompatibilityCheck.boot_routes!
     end
   end
 end
