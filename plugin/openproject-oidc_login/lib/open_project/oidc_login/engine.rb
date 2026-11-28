@@ -19,7 +19,9 @@ module OpenProject::OidcLogin
     # here: it would also move the earlier register_plugin initializer ahead of the
     # point where Redmine::Plugin is available.
     initializer "openproject_oidc_login.ignore_core" do
-      Rails.autoloaders.main.ignore(File.expand_path("../../oidc_login_core", __dir__))
+      # lib/tasks holds rake files only.
+      Rails.autoloaders.main.ignore(File.expand_path("../../oidc_login_core", __dir__),
+                                    File.expand_path("../../tasks", __dir__))
     end
 
     # NOTE: we deliberately do NOT use OpenProject::Plugins::AuthPlugin.
@@ -28,7 +30,7 @@ module OpenProject::OidcLogin
     # there is ignored in the Community Edition. We mount our own OmniAuth
     # middleware instead and reuse the core callback (/auth/:provider/callback).
     initializer "openproject_oidc_login.middleware" do |app|
-      if OidcLoginCore::Config.enabled?
+      if OidcLoginCore::Config.configured?
         if OidcLoginCore::Config.allow_http?
           # DEV ONLY: allow OIDC discovery over plain http (e.g. local Keycloak).
           require "swd"
@@ -44,6 +46,11 @@ module OpenProject::OidcLogin
     end
 
     config.to_prepare do
+      # Before the patches are applied: a prepended patch would otherwise hide
+      # a core method that no longer exists.
+      ::OpenProject::OidcLogin::CompatibilityCheck.boot!
+      next if OidcLoginCore::Compatibility.blocked?
+
       # Loading the listener classes registers them with OpenProject::Hook.
       ::OpenProject::OidcLogin::Hooks::LoginButtonHook
       ::OpenProject::OidcLogin::Hooks::UserAuthorizedHook

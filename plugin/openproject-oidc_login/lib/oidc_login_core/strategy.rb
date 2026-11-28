@@ -30,41 +30,50 @@ module OidcLoginCore
       instance
     end
 
+    # The middleware is mounted before the compatibility check runs, so a plugin
+    # switched off by the check still has to refuse logins here.
     def request_phase
+      return fail!(:oidc_login_unavailable) unless Config.enabled?
+
       prepare!
       super
     end
 
     def callback_phase
+      return fail!(:oidc_login_unavailable) unless Config.enabled?
+
       prepare!
       super
     end
 
     def uid
-      claims[Config.uid_claim].presence&.to_s || super
+      user_claims[Config.uid_claim].presence&.to_s || super
     end
 
     def info
       base = super
       base.merge(
         uid:,
-        login: claims[Config.login_claim].presence,
-        email: Config.email_claims.lazy.map { |c| claims[c].presence }.find(&:itself) || base[:email],
-        first_name: claims["given_name"].presence || base[:first_name],
-        last_name: claims["family_name"].presence || base[:last_name]
+        login: user_claims[Config.login_claim].presence,
+        email: Config.email_claims.lazy.map { |c| user_claims[c].presence }.find(&:itself) || base[:email],
+        first_name: user_claims["given_name"].presence || base[:first_name],
+        last_name: user_claims["family_name"].presence || base[:last_name]
       ).compact
     end
 
     def extra
       warn_on_group_overage
-      super.merge(raw_info: claims)
+      super.merge(raw_info: user_claims)
     end
 
     # id_token claims, overridden by userinfo claims.
     # The id_token signature/issuer/audience/nonce were already verified by the
     # parent strategy (discovery: true => verify_id_token: true).
-    def claims
-      @claims ||= id_token_claims.merge(userinfo_claims)
+    # Not named `claims`: the opf strategy already has #claims (the OIDC "claims"
+    # request parameter, see OpenIDConnect::Claims) and calls it while building
+    # the authorize URL, which would fetch a token before the user has logged in.
+    def user_claims
+      @user_claims ||= id_token_claims.merge(userinfo_claims)
     end
 
     private
@@ -106,7 +115,7 @@ module OidcLoginCore
     # Entra ID: above ~200 groups the token contains a pointer to Graph instead
     # of the groups claim. Not handled in this skeleton.
     def warn_on_group_overage
-      return unless claims.dig("_claim_names", Config.groups_claim)
+      return unless user_claims.dig("_claim_names", Config.groups_claim)
 
       ::Rails.logger.warn do
         "[oidc_login] groups overage for uid=#{uid}: groups must be fetched from Microsoft Graph (not implemented)"

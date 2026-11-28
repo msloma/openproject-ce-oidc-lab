@@ -16,6 +16,7 @@ OpenProject gira con `OPENPROJECT_HTTPS=true` e il plugin con `OIDC_LOGIN_ALLOW_
 ```bash
 docker compose up -d --build      # la prima build/avvio di OpenProject richiede qualche minuto
 ./scripts/smoke-test.sh           # discovery, plugin caricato, bottone sulla pagina di login
+./scripts/e2e-login.sh            # login SSO completo come alice, group sync, logout presso Keycloak
 ```
 
 Al primo avvio il servizio `certs` crea in `./certs` una CA locale e il certificato per `localhost`
@@ -114,18 +115,26 @@ servizi di provisioning del core, che non hanno questo controllo. Il codice Ente
 | `END_SESSION_ENDPOINT` | da discovery | override se la discovery non lo espone |
 | `POST_LOGOUT_REDIRECT_URI` | home di OP | va registrato sull'IdP |
 | `ALLOW_HTTP` | `false` | **solo dev**: discovery su http |
+| `COMPATIBILITY_CHECK` | `disable` | cosa fare all'avvio se il core non è compatibile: `disable`, `strict`, `warn`, `off` (vedi sotto) |
 
 ## Test
 
 ```bash
 cd plugin/openproject-oidc_login
-ruby -Ilib test/config_test.rb   # unit test logica config/mappa gruppi
-ruby -Ilib test/logout_test.rb   # unit test logout RP-initiated (URL, fallback locale)
+for t in test/*_test.rb; do ruby -Ilib "$t"; done   # unit test: config, logout, compatibility check
 ```
 
-Prossimi test da aggiungere: request spec dentro la suite di OpenProject (plugin in `Gemfile.plugins`
-nel checkout di sviluppo di `opf/openproject`) con WebMock per discovery/token/userinfo, oppure
-end-to-end con Playwright contro questo compose.
+Contro il lab avviato (`docker compose up -d --build`):
+
+```bash
+docker compose exec openproject bash -lc 'cd /app && bundle exec rake openproject_oidc_login:check'
+./scripts/smoke-test.sh
+./scripts/e2e-login.sh
+```
+
+La CI (`.github/workflows/compatibility.yml`) fa le stesse cose su OpenProject `18-rc` e `dev`
+(nightly) a ogni push/PR e ogni lunedì. Un errore su `dev` non blocca il merge: è il preavviso
+che la prossima release del core romperà il plugin.
 
 ## Cosa manca (TODO prima di andare in produzione)
 
@@ -138,7 +147,19 @@ end-to-end con Playwright contro questo compose.
 
 ## Rischio di upgrade
 
-Il plugin si appoggia su API interne del core. Verificale a ogni major di OpenProject:
+Il plugin si appoggia su API interne del core, quindi ogni release di OpenProject può romperlo.
+Per non scoprirlo al primo login fallito:
+
+- **All'avvio** il plugin verifica classi, metodi (con arità) e route del core da cui dipende.
+  Se qualcosa manca, con `OIDC_LOGIN_COMPATIBILITY_CHECK=disable` (default) logga un errore e
+  si disattiva: niente bottone SSO, niente patch, il login con password continua a funzionare.
+  `strict` blocca l'avvio (per CI/staging), `warn` logga e lascia il plugin attivo, `off` salta il controllo.
+- **`rake openproject_oidc_login:check`** esegue gli stessi controlli più quelli sul sorgente del
+  core (chiamate degli hook, parametri dei servizi gruppi, traduzioni, controller Stimulus) ed
+  esce con errore se uno fallisce. Lancialo sulla nuova versione (es. in staging) prima di aggiornare la produzione.
+- **La CI** lo esegue su `18-rc` e `dev`, poi fa smoke test e login end-to-end contro Keycloak.
+
+I controlli sono in `lib/oidc_login_core/compatibility.rb` e coprono:
 - route `/auth/:provider/callback` → `OmniAuthLoginController#callback`
 - `Authentication::OmniauthService`, `PluginAuthProvider`, `UserAuthProviderLink.with_identity_url`
 - hook `view_account_login_auth_provider`, `omniauth_user_authorized` (con `controller` nel context) e `user_logged_in`
