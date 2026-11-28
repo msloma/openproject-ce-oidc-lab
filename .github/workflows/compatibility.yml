@@ -60,7 +60,7 @@ jobs:
       - name: Wait for OpenProject
         run: |
           for i in $(seq 1 90); do
-            if curl -fsS -o /dev/null http://localhost:8080/health_checks/default; then
+            if curl -fsS -o /dev/null --cacert certs/lab-ca.crt https://localhost:8443/health_checks/default; then
               echo "OpenProject is up after $((i * 10))s"; exit 0
             fi
             sleep 10

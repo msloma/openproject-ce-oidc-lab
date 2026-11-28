@@ -4,9 +4,9 @@
 #
 # lib/oidc_login_core contains code that must exist while the middleware stack
 # is being built (configuration + OmniAuth strategy). It must NOT be managed by
-# Zeitwerk: reloadable constants cannot be used during initialization. The
-# Zeitwerk ignore is set up by the engine (Rails.application does not exist
-# yet when Bundler.require loads this file, so Rails.autoloaders is unusable).
+# Zeitwerk: the engine tells the autoloader to ignore it (see Engine). It can't be
+# done here: Rails.application does not exist yet during Bundler.require.
+
 require_relative "oidc_login_core/compatibility"
 require_relative "oidc_login_core/config"
 require_relative "oidc_login_core/logout"

@@ -17,13 +17,13 @@ module OidcLoginCore
   class Strategy < ::OmniAuth::Strategies::OpenIDConnect
     option :name, Config::SLUG
 
-    # OpenProject's OmniAuth::FlexibleBuilder extends the parent class
-    # (OmniAuth::Strategies::OpenIDConnect) with OmniAuth::FlexibleStrategyClass,
-    # whose .new extends every instance, subclasses included, with
-    # OmniAuth::FlexibleStrategy. That module only matches providers registered
-    # in the Enterprise-gated AuthPlugin registry, so in CE /auth/oidc_login is
-    # never recognised and falls through to core's 404 route. This plugin is
-    # mounted with the plain OmniAuth::Builder, so build plain instances.
+    # OpenProject's auth_plugins module registers OmniAuth::Strategies::OpenIDConnect
+    # through OmniAuth::FlexibleBuilder, which extends that class with
+    # OmniAuth::FlexibleStrategyClass. Its `new` is inherited by this subclass and
+    # extends every instance with OmniAuth::FlexibleStrategy, whose
+    # on_request_path?/on_callback_path? only match providers from
+    # AuthPlugin.providers (Enterprise-gated). In CE /auth/oidc_login would then
+    # never match and fall through to the core route (404). Build plain instances.
     def self.new(*args, **kwargs, &block)
       instance = allocate
       instance.send(:initialize, *args, **kwargs, &block)

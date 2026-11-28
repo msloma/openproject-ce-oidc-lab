@@ -19,7 +19,9 @@ module OpenProject::OidcLogin
     # here: it would also move the earlier register_plugin initializer ahead of the
     # point where Redmine::Plugin is available.
     initializer "openproject_oidc_login.ignore_core" do
-      Rails.autoloaders.main.ignore(File.expand_path("../../oidc_login_core", __dir__))
+      # lib/tasks holds rake files only.
+      Rails.autoloaders.main.ignore(File.expand_path("../../oidc_login_core", __dir__),
+                                    File.expand_path("../../tasks", __dir__))
     end
 
     # NOTE: we deliberately do NOT use OpenProject::Plugins::AuthPlugin.
@@ -27,14 +29,6 @@ module OpenProject::OidcLogin
     # EnterpriseToken.allows_to?(:sso_auth_providers), so any provider registered
     # there is ignored in the Community Edition. We mount our own OmniAuth
     # middleware instead and reuse the core callback (/auth/:provider/callback).
-    # Before the main autoloader is set up (Rails' finisher): lib/ is an eager
-    # load path for OpenProject plugins, but lib/oidc_login_core is plain Ruby
-    # loaded with require (see lib/openproject-oidc_login.rb).
-    initializer "openproject_oidc_login.zeitwerk_ignore" do
-      Rails.autoloaders.main.ignore(File.expand_path("../../oidc_login_core", __dir__),
-                                    File.expand_path("../../tasks", __dir__))
-    end
-
     initializer "openproject_oidc_login.middleware" do |app|
       if OidcLoginCore::Config.configured?
         if OidcLoginCore::Config.allow_http?

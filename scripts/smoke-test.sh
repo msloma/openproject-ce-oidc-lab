@@ -13,10 +13,11 @@ CURL=(curl -fsS --cacert "$CA" --resolve keycloak.localhost:8443:127.0.0.1)
 echo "1) Keycloak discovery over https (from host, lab CA)"
 "${CURL[@]}" "$ISSUER/.well-known/openid-configuration" | grep -o '"issuer":"[^"]*"'
 
-echo "2) Keycloak discovery (from the OpenProject container, same issuer)"
-# Ruby, not curl: recent curl versions resolve *.localhost to 127.0.0.1 without asking DNS,
-# while OpenProject's back-channel (Ruby) uses the compose network alias.
-docker compose exec -T openproject ruby -rnet/http -e "puts Net::HTTP.get(URI(ARGV[0]))" \
+echo "2) Keycloak discovery over https (from the OpenProject container, same issuer)"
+# curl hard-wires *.localhost to 127.0.0.1 (RFC 6761); Ruby uses the resolver, which
+# returns the proxy's network alias. Pin curl to the same address.
+docker compose exec -T openproject bash -c \
+  'curl -fsS --resolve "keycloak.localhost:8443:$(getent hosts keycloak.localhost | cut -d" " -f1)" "$0"' \
   "$ISSUER/.well-known/openid-configuration" | grep -o '"issuer":"[^"]*"'
 
 echo "3) Plugin loaded, enabled, ALLOW_HTTP off, Ruby trusts the lab CA (real discovery)"
