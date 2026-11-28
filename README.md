@@ -31,6 +31,8 @@ Atteso:
 - gruppi `op-developers` creati in OpenProject e membership assegnata; `other-team` ignorato (non ha prefisso `op-`)
 - secondo login: stesso utente (match su `sub` → `oidc_login:<sub>`)
 - togli `alice` da `op-developers` in Keycloak → al login successivo viene rimossa dal gruppo
+- logout da OpenProject → redirect al logout di Keycloak e ritorno su http://localhost:8080/; il login
+  successivo richiede di nuovo le credenziali (sessione Keycloak chiusa)
 
 > `*.localhost` è risolto a 127.0.0.1 da Chrome e Firefox. Se il tuo browser non lo fa, aggiungi
 > `127.0.0.1 keycloak.localhost` a `/etc/hosts`.
@@ -46,6 +48,7 @@ Le istruzioni per l'App Registration sono in testa a `env/entra.env.example`. No
 - `OIDC_LOGIN_UID_CLAIM=oid`: il `sub` di Entra è diverso per ogni app, `oid` è l'id stabile dell'utente
 - il claim `groups` contiene gli **object id** dei gruppi → usa `OIDC_LOGIN_GROUP_MAP`
 - oltre ~200 gruppi Entra non mette i gruppi nel token (overage → Graph): il plugin lo logga ma non lo gestisce
+- logout lato IdP: `post_logout_redirect_uri` (default `http://localhost:8080/`) deve essere tra i redirect URI dell'App Registration
 
 ## HTTPS nel lab
 
@@ -75,7 +78,13 @@ openproject ──https (back-channel: discovery, token, JWKS, userinfo)──�
                   └─ core OmniAuthLoginController → Authentication::OmniauthService
                        ├─ trova/crea utente, link AuthProvider "oidc_login"
                        ├─ hook omniauth_user_authorized → GroupSync (solo gruppi "op-*")
-                       └─ login sessione OpenProject
+                       └─ login sessione OpenProject (id_token conservato in sessione)
+
+/logout ── AccountController#logout: chiude la sessione OpenProject
+   └─► perform_post_logout (patch del plugin), solo se la sessione viene da oidc_login
+        ├─ end_session_endpoint (discovery, cache 1h, o OIDC_LOGIN_END_SESSION_ENDPOINT)
+        │    └─► redirect IdP con id_token_hint, client_id, post_logout_redirect_uri
+        └─ nessun endpoint / discovery fallita → logout solo locale (comportamento del core)
 ```
 
 **Perché non usa `OpenProject::Plugins::AuthPlugin`:** nel core, `AuthPlugin.providers` filtra ogni
@@ -101,12 +110,17 @@ servizi di provisioning del core, che non hanno questo controllo. Il codice Ente
 | `GROUPS_CLAIM` | `groups` | |
 | `REDIRECT_URI` | da host name OP | override se dietro proxy particolare |
 | `ADDITIONAL_FORM_ACTION_URLS` | — | origin extra per CSP |
+| `LOGOUT_AT_IDP` | `true` | logout RP-initiated presso l'IdP; `false` = solo logout locale |
+| `END_SESSION_ENDPOINT` | da discovery | override se la discovery non lo espone |
+| `POST_LOGOUT_REDIRECT_URI` | home di OP | va registrato sull'IdP |
 | `ALLOW_HTTP` | `false` | **solo dev**: discovery su http |
 
 ## Test
 
 ```bash
-cd plugin/openproject-oidc_login && ruby -Ilib test/config_test.rb   # unit test logica config/mappa gruppi
+cd plugin/openproject-oidc_login
+ruby -Ilib test/config_test.rb   # unit test logica config/mappa gruppi
+ruby -Ilib test/logout_test.rb   # unit test logout RP-initiated (URL, fallback locale)
 ```
 
 Prossimi test da aggiungere: request spec dentro la suite di OpenProject (plugin in `Gemfile.plugins`
@@ -115,7 +129,7 @@ end-to-end con Playwright contro questo compose.
 
 ## Cosa manca (TODO prima di andare in produzione)
 
-- **Logout lato IdP (RP-initiated):** oggi il logout chiude solo la sessione OpenProject
+- ~~**Logout lato IdP (RP-initiated)**~~: fatto (MSL-54). Manca il back-channel logout (logout avviato dall'IdP)
 - **PKCE:** la strategy OIDC inclusa in OpenProject non lo supporta; il client resta confidenziale con secret
 - **Direct login** (`omniauth_direct_login_provider`): il core cerca i provider in `AuthPlugin` → serve un redirect custom
 - **Disattivazione login con password:** possibile anche in CE, tenendo un admin locale d'emergenza
@@ -127,7 +141,9 @@ end-to-end con Playwright contro questo compose.
 Il plugin si appoggia su API interne del core. Verificale a ogni major di OpenProject:
 - route `/auth/:provider/callback` → `OmniAuthLoginController#callback`
 - `Authentication::OmniauthService`, `PluginAuthProvider`, `UserAuthProviderLink.with_identity_url`
-- hook `view_account_login_auth_provider` e `omniauth_user_authorized`
+- hook `view_account_login_auth_provider`, `omniauth_user_authorized` (con `controller` nel context) e `user_logged_in`
+- `AccountController#perform_post_logout(prev_session, prev_user)` e `Users::LoginService#default_retained_keys`
+  (metodi privati, patchati con `prepend` per il logout RP-initiated)
 - `Groups::CreateService`, `Groups::UpdateService` (`add_user_ids` / `remove_user_ids`)
 - `append_content_security_policy_directives`, controller Stimulus `omniauth-direct-login`
 - gem `opf/omniauth-openid-connect`

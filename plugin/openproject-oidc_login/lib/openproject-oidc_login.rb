@@ -8,6 +8,7 @@
 # done here: Rails.application does not exist yet during Bundler.require.
 
 require_relative "oidc_login_core/config"
+require_relative "oidc_login_core/logout"
 require_relative "oidc_login_core/strategy"
 
 require "open_project/oidc_login"
