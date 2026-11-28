@@ -4,7 +4,8 @@
 #   2. check the OpenProject session belongs to alice
 #   3. check group sync: op-developers yes, other-team no
 #   4. check logout redirects to Keycloak's end_session_endpoint (RP-initiated logout)
-#   5. check the access log lines (success, logout, forged callback = failure)
+#   5. check the access log lines (success, logout, forged callback = failure) and the
+#      rows stored for the admin page
 #
 #   HTTPS lab: trusts certs/lab-ca.crt.
 #
@@ -92,5 +93,11 @@ echo "$access" | grep -q "\"event\":\"login_succeeded\".*\"login\":\"$USERNAME\"
 echo "$access" | grep -q "\"event\":\"logout\".*\"login\":\"$USERNAME\".*\"idp\":true" || fail "no logout line for $USERNAME"
 echo "$access" | grep -q '"event":"login_failed".*"reason":"invalid_state"' || fail "forged callback not logged as login_failed"
 echo "   $(echo "$access" | wc -l | tr -d ' ') access log line(s)"
+
+echo "10) access events stored for the admin page"
+stored=$(docker compose exec -T openproject bash -lc \
+  "cd /app && bundle exec rails runner 'puts OidcLogin::AccessEvent.where(login: %q($USERNAME), created_at: Time.zone.parse(%q($started))..).distinct.pluck(:event).sort.join(%q(,))'" 2>/dev/null | tail -1)
+echo "   stored: ${stored:-none}"
+[[ ",$stored," == *",login_succeeded,"* && ",$stored," == *",logout,"* ]] || fail "access events for $USERNAME not stored in the database"
 
 echo "OK - SSO login, group sync, RP-initiated logout and access log work for $USERNAME"

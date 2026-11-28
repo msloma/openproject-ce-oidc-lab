@@ -206,6 +206,17 @@ module OidcLoginCore
         Check.new(name: "content_security_policy",
                   description: "ApplicationController#append_content_security_policy_directives",
                   probe: -> { require_instance_method("ApplicationController", :append_content_security_policy_directives, arity: 1) }),
+        Check.new(name: "admin_page",
+                  description: "ApplicationController#require_admin and PaginationHelper for the SSO access log page",
+                  probe: lambda {
+                    result = require_instance_method("ApplicationController", :require_admin)
+                    %i[pagination_links_full page_param per_page_param].each do |m|
+                      break result unless result == true
+
+                      result = require_instance_method("PaginationHelper", m)
+                    end
+                    result
+                  }),
         Check.new(name: "logout_hook_point",
                   description: "AccountController#perform_post_logout(prev_session, prev_user) for RP-initiated logout",
                   probe: -> { require_instance_method("AccountController", :perform_post_logout, arity: 2) }),

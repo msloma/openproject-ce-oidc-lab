@@ -1,0 +1,19 @@
+en:
+  oidc_login:
+    access_events:
+      title: "SSO access log"
+      description: "Sign-ins, failures, logouts and group changes from single sign-on. Events older than %{days} days are deleted (OIDC_LOGIN_ACCESS_LOG_RETENTION_DAYS)."
+      menu: "SSO access log"
+      all_events: "All events"
+      time: "Time"
+      event: "Event"
+      login: "Login"
+      ip: "IP address"
+      reason: "Details"
+      request_id: "Request"
+      events:
+        login_succeeded: "Sign-in"
+        login_failed: "Sign-in failed"
+        login_denied: "Sign-in refused"
+        logout: "Logout"
+        groups_synced: "Groups changed"

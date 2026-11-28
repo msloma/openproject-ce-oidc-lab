@@ -22,6 +22,10 @@ module OidcLoginCore
   #
   # OIDC_LOGIN_ACCESS_LOG=false turns it off.
   #
+  # Sinks: extra destinations for each event (the Rails side registers one that
+  # stores events in the database for the admin page). A failing sink never
+  # breaks the log line or the login.
+  #
   # Plain Ruby (no Rails) so it can be unit-tested: see test/access_log_test.rb.
   module AccessLog
     TAG = "[oidc_login.access]"
@@ -34,7 +38,24 @@ module OidcLoginCore
 
     WARN_EVENTS = %w[login_failed login_denied].freeze
 
+    @sinks = {}
+
     module_function
+
+    # name: replaces an existing sink with the same name (safe on code reload).
+    def register_sink(name, callable)
+      @sinks[name.to_s] = callable
+    end
+
+    def unregister_sink(name)
+      @sinks.delete(name.to_s)
+    end
+
+    def clear_sinks!
+      @sinks.clear
+    end
+
+    def sinks = @sinks.values
 
     def enabled?(env: ENV) = Config.flag("ACCESS_LOG", true, env:)
 
@@ -49,11 +70,20 @@ module OidcLoginCore
 
       line = "#{TAG} #{JSON.generate(entry)}"
       WARN_EVENTS.include?(entry[:event]) ? logger.warn(line) : logger.info(line)
+      deliver(entry, logger)
       entry
     rescue StandardError => e
       # Logging must never break a login.
       logger.error("[oidc_login] access log failed: #{e.class}: #{e.message}")
       nil
+    end
+
+    def deliver(entry, logger)
+      sinks.each do |sink|
+        sink.call(entry)
+      rescue StandardError => e
+        logger.error("[oidc_login] access log sink failed: #{e.class}: #{e.message}")
+      end
     end
 
     # From a Rack env (or anything responding to #[] with Rack keys).

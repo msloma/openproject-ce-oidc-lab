@@ -79,6 +79,24 @@ class AccessLogTest < Minitest::Test
     assert_match(/access log failed: IOError/, broken.errors.first)
   end
 
+  def test_sinks_receive_each_entry_and_failures_are_contained
+    received = []
+    A.register_sink("memory", ->(entry) { received << entry })
+    A.register_sink("broken", ->(_) { raise "db down" })
+    A.register_sink("memory", ->(entry) { received << entry }) # same name replaces
+
+    entry = A.event(:logout, logger: @logger, env: {}, user_id: 5)
+
+    assert_equal [entry], received
+    assert_match(/access log sink failed: RuntimeError: db down/, @io.string)
+    assert_includes @io.string, A::TAG # the log line was still written
+
+    A.unregister_sink("broken")
+    assert_equal 1, A.sinks.size
+  ensure
+    A.clear_sinks!
+  end
+
   def test_logged_marker
     env = {}
     refute A.logged?(env)

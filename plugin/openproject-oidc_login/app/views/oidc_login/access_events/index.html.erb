@@ -1,0 +1,86 @@
+<% html_title(t(:label_administration), t("oidc_login.access_events.title")) -%>
+
+<%=
+  render Primer::OpenProject::PageHeader.new do |header|
+    header.with_title { t("oidc_login.access_events.title") }
+    header.with_description { t("oidc_login.access_events.description", days: @retention_days) }
+    header.with_breadcrumbs(
+      [{ href: admin_index_path, text: t(:label_administration) },
+       { href: admin_settings_authentication_path, text: t(:label_authentication) },
+       t("oidc_login.access_events.title")]
+    )
+  end
+%>
+
+<%= form_tag(oidc_login_access_events_path, method: :get) do %>
+  <fieldset class="simple-filters--container">
+  <legend><%= t(:label_filter_plural) %></legend>
+  <ul class="simple-filters--filters">
+    <li class="simple-filters--filter">
+      <%= label_tag :event, t("oidc_login.access_events.event"), class: "simple-filters--filter-name" %>
+      <%= select_tag :event,
+                     options_for_select([[t("oidc_login.access_events.all_events"), ""]] +
+                                        OidcLogin::AccessEvent::EVENTS.map { |e| [t("oidc_login.access_events.events.#{e}"), e] },
+                                        @event),
+                     class: "simple-filters--filter-value" %>
+    </li>
+    <li class="simple-filters--filter">
+      <%= label_tag :login, t("oidc_login.access_events.login"), class: "simple-filters--filter-name" %>
+      <%= text_field_tag :login, @login, class: "simple-filters--filter-value", autocomplete: "off" %>
+    </li>
+    <li class="simple-filters--controls">
+      <%= submit_tag t(:button_apply), class: "button -primary -small", name: nil %>
+      <%= link_to t(:button_clear), oidc_login_access_events_path, class: "button -small -with-icon icon-undo" %>
+    </li>
+  </ul>
+  </fieldset>
+<% end %>
+
+<% if @events.empty? %>
+  <%= no_results_box %>
+<% else %>
+  <div class="generic-table--container">
+    <div class="generic-table--results-container">
+      <table class="generic-table" id="oidc-login-access-events">
+        <thead>
+          <tr>
+            <% %w[time event login ip reason request_id].each do |column| %>
+              <th>
+                <div class="generic-table--sort-header-outer">
+                  <div class="generic-table--sort-header">
+                    <span><%= t("oidc_login.access_events.#{column}") %></span>
+                  </div>
+                </div>
+              </th>
+            <% end %>
+          </tr>
+        </thead>
+        <tbody>
+          <% @events.each do |event| %>
+            <tr class="oidc-login-access-event oidc-login-access-event--<%= event.event %>">
+              <td title="<%= event.created_at.utc.iso8601 %>"><%= format_time(event.created_at) %></td>
+              <td>
+                <% if event.warning? %>
+                  <strong><%= t("oidc_login.access_events.events.#{event.event}", default: event.event) %></strong>
+                <% else %>
+                  <%= t("oidc_login.access_events.events.#{event.event}", default: event.event) %>
+                <% end %>
+              </td>
+              <td>
+                <% if event.user %>
+                  <%= link_to event.login.presence || event.user.login, user_path(event.user) %>
+                <% else %>
+                  <%= event.login %>
+                <% end %>
+              </td>
+              <td title="<%= event.user_agent %>"><%= event.ip %></td>
+              <td><%= [event.reason, *event.details.map { |key, value| "#{key}: #{Array(value).join(', ')}" }].compact_blank.join(" · ") %></td>
+              <td><code><%= event.request_id.to_s.first(8) %></code></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <%= pagination_links_full @events, params: { event: @event, login: @login }.compact %>
+<% end %>

@@ -115,7 +115,7 @@ servizi di provisioning del core, che non hanno questo controllo. Il codice Ente
 | `END_SESSION_ENDPOINT` | da discovery | override se la discovery non lo espone |
 | `POST_LOGOUT_REDIRECT_URI` | home di OP | va registrato sull'IdP |
 | `ALLOW_HTTP` | `false` | **solo dev**: discovery su http |
-| `ACCESS_LOG` | `true` | una riga JSON per ogni evento SSO nel log di OpenProject (vedi sotto) |
+| `ACCESS_LOG` | `true` | una riga JSON per ogni evento SSO nel log di OpenProject, più la pagina admin (vedi sotto) |
 | `COMPATIBILITY_CHECK` | `disable` | cosa fare all'avvio se il core non è compatibile: `disable`, `strict`, `warn`, `off` (vedi sotto) |
 
 ## Access log
@@ -139,7 +139,17 @@ Campi comuni: `ip` (rispetta i proxy fidati di Rails), `user_agent` (max 256 car
 (lo stesso delle righe di log di Rails). Niente e-mail, token o claim. Una password sbagliata non
 arriva a OpenProject: resta nei log/eventi di Keycloak o di Entra.
 
-Per spegnerlo: `OIDC_LOGIN_ACCESS_LOG=false`.
+Gli stessi eventi finiscono anche nella tabella `oidc_login_access_events` e si vedono in
+**Amministrazione → Autenticazione → Log accessi SSO** (solo admin), con filtro per evento e login.
+
+| Variabile | Default | Note |
+|---|---|---|
+| `OIDC_LOGIN_ACCESS_LOG` | `true` | `false` spegne righe di log e tabella |
+| `OIDC_LOGIN_ACCESS_LOG_DB` | `true` | `false` = solo righe di log, niente tabella/pagina |
+| `OIDC_LOGIN_ACCESS_LOG_RETENTION_DAYS` | `90` | eventi più vecchi cancellati (al massimo una volta l'ora); `0` = tieni tutto |
+
+La tabella arriva con una migration del plugin: dopo l'installazione serve `rake db:migrate`
+(l'immagine Docker all-in-one la esegue all'avvio).
 
 ## Test
 
