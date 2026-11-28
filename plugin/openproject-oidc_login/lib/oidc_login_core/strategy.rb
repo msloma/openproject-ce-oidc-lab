@@ -43,6 +43,20 @@ module OidcLoginCore
       return fail!(:oidc_login_unavailable) unless Config.enabled?
 
       prepare!
+      response = super
+      log_unlogged_callback(response) unless AccessLog.logged?(env)
+      response
+    end
+
+    # Every OIDC flow error ends here (state/CSRF mismatch, IdP error, token or
+    # id_token validation, plugin disabled) before OmniAuth's failure endpoint.
+    def fail!(message_key, exception = nil)
+      unless AccessLog.logged?(env)
+        AccessLog.mark_logged!(env)
+        AccessLog.event(:login_failed, logger: ::Rails.logger, request: env,
+                                       phase: on_callback_path? ? "callback" : "request",
+                                       reason: [message_key, exception&.message].compact.join(": "))
+      end
       super
     end
 
@@ -77,6 +91,30 @@ module OidcLoginCore
     end
 
     private
+
+    # The callback ended without a logged outcome:
+    #   * an auth hash was built, so core's callback controller ran but
+    #     Hooks::UserAuthorizedHook never fired: OpenProject refused the user
+    #     (locked, registration disabled, invalid attributes, ...)
+    #   * no auth hash: the opf strategy answered on its own, e.g. a plain 401
+    #     for a missing or forged state parameter (no fail! call)
+    def log_unlogged_callback(response)
+      AccessLog.mark_logged!(env)
+      status, headers, = response
+      auth = env["omniauth.auth"]
+
+      if auth
+        location = headers && (headers["location"] || headers["Location"])
+        AccessLog.event(:login_denied, logger: ::Rails.logger, request: env,
+                                       uid: auth["uid"], login: auth.dig("info", "login"),
+                                       reason: location ? "redirected to #{URI.parse(location.to_s).path}" : "status #{status}")
+      else
+        reason = status.to_i == 401 ? "invalid_state" : "status #{status}"
+        AccessLog.event(:login_failed, logger: ::Rails.logger, request: env, phase: "callback", reason:)
+      end
+    rescue StandardError => e
+      ::Rails.logger.error { "[oidc_login] access log failed: #{e.class}: #{e.message}" }
+    end
 
     def prepare!
       options.client_options.redirect_uri ||= Config.redirect_uri

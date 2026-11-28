@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # End-to-end SSO test against the running lab (docker compose up -d), no browser needed:
 #   1. login as alice through Keycloak, the way a browser does it (cookies, CSRF, redirects)
-#   (HTTPS lab: trusts certs/lab-ca.crt)
 #   2. check the OpenProject session belongs to alice
 #   3. check group sync: op-developers yes, other-team no
 #   4. check logout redirects to Keycloak's end_session_endpoint (RP-initiated logout)
+#   5. check the access log lines (success, logout, forged callback = failure)
+#
+#   HTTPS lab: trusts certs/lab-ca.crt.
 #
 #   ./scripts/e2e-login.sh            # alice/alice
 #   E2E_USER=bob E2E_PASSWORD=bob ./scripts/e2e-login.sh
@@ -16,7 +18,7 @@ KEYCLOAK="${KEYCLOAK:-https://keycloak.localhost:8443}"
 CA="${CA:-certs/lab-ca.crt}"
 USERNAME="${E2E_USER:-alice}"
 PASSWORD="${E2E_PASSWORD:-alice}"
-EXPECT_GROUP="${E2E_EXPECT_GROUP:-op-developers}"
+EXPECT_GROUP="${E2E_EXPECT_GROUP-op-developers}" # empty: no group expected
 REJECT_GROUP="${E2E_REJECT_GROUP:-other-team}"
 
 work=$(mktemp -d)
@@ -34,6 +36,8 @@ location() {
 }
 
 html_unescape() { sed -e 's/&amp;/\&/g' -e 's/&#x2F;/\//g' -e 's/&#47;/\//g'; }
+
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 echo "1) start page and CSRF token"
 "${CURL[@]}" -fsS "$OP/oidc_login/start" -o "$work/start.html"
@@ -71,7 +75,7 @@ echo "7) group sync"
 groups=$(docker compose exec -T openproject bash -lc \
   "cd /app && bundle exec rails runner 'puts User.find_by!(login: %q($USERNAME)).groups.map(&:name).sort.join(%q(,))'" | tail -1)
 echo "   groups: ${groups:-none}"
-[[ ",$groups," == *",$EXPECT_GROUP,"* ]] || fail "$USERNAME is not in $EXPECT_GROUP"
+[ -z "$EXPECT_GROUP" ] || [[ ",$groups," == *",$EXPECT_GROUP,"* ]] || fail "$USERNAME is not in $EXPECT_GROUP"
 [[ ",$groups," != *",$REJECT_GROUP,"* ]] || fail "$USERNAME was put in unmanaged group $REJECT_GROUP"
 
 echo "8) logout ends the Keycloak session too"
@@ -79,4 +83,14 @@ logout=$(location "$OP/logout")
 [[ "$logout" == "$KEYCLOAK"/*"/protocol/openid-connect/logout"* ]] || fail "logout redirected to '${logout:-none}', expected Keycloak end_session_endpoint"
 [[ "$logout" == *"id_token_hint="* ]] || fail "logout redirect has no id_token_hint"
 
-echo "OK - SSO login, group sync and RP-initiated logout work for $USERNAME"
+echo "9) access log: success and logout logged, forged callback logged as failure"
+forged=$("${CURL[@]}" -sS -o /dev/null -w '%{http_code}' "$OP/auth/oidc_login/callback?code=x&state=forged")
+[ "$forged" = "401" ] || fail "forged callback answered $forged, expected 401"
+sleep 1
+access=$(docker compose logs --no-log-prefix --since "$started" openproject 2>/dev/null | grep -F '[oidc_login.access]' || true)
+echo "$access" | grep -q "\"event\":\"login_succeeded\".*\"login\":\"$USERNAME\"" || fail "no login_succeeded line for $USERNAME"
+echo "$access" | grep -q "\"event\":\"logout\".*\"login\":\"$USERNAME\".*\"idp\":true" || fail "no logout line for $USERNAME"
+echo "$access" | grep -q '"event":"login_failed".*"reason":"invalid_state"' || fail "forged callback not logged as login_failed"
+echo "   $(echo "$access" | wc -l | tr -d ' ') access log line(s)"
+
+echo "OK - SSO login, group sync, RP-initiated logout and access log work for $USERNAME"

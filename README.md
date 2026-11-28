@@ -16,7 +16,7 @@ OpenProject gira con `OPENPROJECT_HTTPS=true` e il plugin con `OIDC_LOGIN_ALLOW_
 ```bash
 docker compose up -d --build      # la prima build/avvio di OpenProject richiede qualche minuto
 ./scripts/smoke-test.sh           # discovery, plugin caricato, bottone sulla pagina di login
-./scripts/e2e-login.sh            # login SSO completo come alice, group sync, logout presso Keycloak
+./scripts/e2e-login.sh            # login SSO completo come alice, group sync, logout presso Keycloak, access log
 ```
 
 Al primo avvio il servizio `certs` crea in `./certs` una CA locale e il certificato per `localhost`
@@ -115,13 +115,37 @@ servizi di provisioning del core, che non hanno questo controllo. Il codice Ente
 | `END_SESSION_ENDPOINT` | da discovery | override se la discovery non lo espone |
 | `POST_LOGOUT_REDIRECT_URI` | home di OP | va registrato sull'IdP |
 | `ALLOW_HTTP` | `false` | **solo dev**: discovery su http |
+| `ACCESS_LOG` | `true` | una riga JSON per ogni evento SSO nel log di OpenProject (vedi sotto) |
 | `COMPATIBILITY_CHECK` | `disable` | cosa fare all'avvio se il core non è compatibile: `disable`, `strict`, `warn`, `off` (vedi sotto) |
+
+## Access log
+
+Ogni evento SSO scrive una riga nel log di OpenProject (stdout nel container), con il tag
+`[oidc_login.access]` seguito da JSON, pronta per un log shipper (Loki, ELK, Datadog, ...):
+
+```
+[oidc_login.access] {"event":"login_succeeded","at":"2026-11-28T07:20:22.380Z","provider":"oidc_login","ip":"172.18.0.1","user_agent":"Mozilla/5.0 ...","request_id":"bf3b...","uid":"e91b...","user_id":9,"login":"carol"}
+```
+
+| `event` | Livello | Quando |
+|---|---|---|
+| `login_succeeded` | info | login all'IdP riuscito e utente OpenProject autorizzato (anche prima del 2FA) |
+| `login_failed` | warn | errore nel flusso OIDC: `state` mancante o falsificato, CSRF, errore dell'IdP, token o id_token non validi, plugin disattivato (`reason`, `phase`) |
+| `login_denied` | warn | login all'IdP riuscito ma OpenProject rifiuta l'utente (bloccato, registrazione disattivata, attributi non validi) |
+| `logout` | info | logout di una sessione SSO; `idp: true` se è stata chiusa anche la sessione IdP |
+| `groups_synced` | info | membership dei gruppi gestiti cambiate al login (`added`, `removed`) |
+
+Campi comuni: `ip` (rispetta i proxy fidati di Rails), `user_agent` (max 256 caratteri), `request_id`
+(lo stesso delle righe di log di Rails). Niente e-mail, token o claim. Una password sbagliata non
+arriva a OpenProject: resta nei log/eventi di Keycloak o di Entra.
+
+Per spegnerlo: `OIDC_LOGIN_ACCESS_LOG=false`.
 
 ## Test
 
 ```bash
 cd plugin/openproject-oidc_login
-for t in test/*_test.rb; do ruby -Ilib "$t"; done   # unit test: config, logout, compatibility check
+for t in test/*_test.rb; do ruby -Ilib "$t"; done   # unit test: config, logout, compatibility check, access log
 ```
 
 Contro il lab avviato (`docker compose up -d --build`):
@@ -143,7 +167,7 @@ che la prossima release del core romperà il plugin.
 - **Direct login** (`omniauth_direct_login_provider`): il core cerca i provider in `AuthPlugin` → serve un redirect custom
 - **Disattivazione login con password:** possibile anche in CE, tenendo un admin locale d'emergenza
 - **Overage dei gruppi Entra** via Microsoft Graph
-- Hardening: rate limiting, audit log, test di sicurezza sul flusso
+- ~~Audit log~~: fatto (access log, vedi sopra). Hardening: rate limiting, test di sicurezza sul flusso
 
 ## Rischio di upgrade
 

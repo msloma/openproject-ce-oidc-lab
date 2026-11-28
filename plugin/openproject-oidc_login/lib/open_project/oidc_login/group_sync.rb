@@ -12,21 +12,26 @@ module OpenProject::OidcLogin
       @claim_values = claim_values
     end
 
+    # Returns { added: [names], removed: [names] } of the changes that succeeded,
+    # or nil when nothing is managed.
     def call
       prefix = OidcLoginCore::Config.group_prefix
       return if prefix.blank? # refuse to manage *all* groups
 
       wanted = OidcLoginCore::Config.managed_group_names(claim_values)
       current = user.groups.where("lastname LIKE ?", "#{Group.sanitize_sql_like(prefix)}%").to_a
+      changes = { added: [], removed: [] }
 
       (wanted - current.map(&:name)).each do |name|
         group = Group.find_by(lastname: name) || create_group(name)
-        update(group, add_user_ids: [user.id]) if group
+        changes[:added] << name if group && update(group, add_user_ids: [user.id])
       end
 
       current.reject { |group| wanted.include?(group.name) }.each do |group|
-        update(group, remove_user_ids: [user.id])
+        changes[:removed] << group.name if update(group, remove_user_ids: [user.id])
       end
+
+      changes
     end
 
     private
@@ -42,6 +47,7 @@ module OpenProject::OidcLogin
     def update(group, params)
       call = Groups::UpdateService.new(user: User.system, model: group).call(params)
       log_failure("update group #{group.name} #{params.inspect}", call) unless call.success?
+      call.success?
     end
 
     def log_failure(action, call)

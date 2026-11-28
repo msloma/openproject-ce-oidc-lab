@@ -9,23 +9,44 @@ module OpenProject::OidcLogin
         auth_hash = context[:auth_hash]
         return unless auth_hash && auth_hash["provider"].to_s == OidcLoginCore::Config::SLUG
 
-        remember_id_token(context[:controller], auth_hash)
-        return unless OidcLoginCore::Config.group_sync?
-
+        controller = context[:controller]
+        rack_env = controller&.request&.env
+        remember_id_token(controller, auth_hash)
         user = find_user(auth_hash)
-        return unless user
-
-        groups = auth_hash.dig("extra", "raw_info", OidcLoginCore::Config.groups_claim)
-        OpenProject::OidcLogin::GroupSync.new(user:, claim_values: groups).call
+        log_success(rack_env, auth_hash, user)
+        sync_groups(rack_env, auth_hash, user) if user && OidcLoginCore::Config.group_sync?
 
         nil
       rescue StandardError => e
-        # Never block a login because of group sync problems.
-        Rails.logger.error { "[oidc_login] group sync failed: #{e.class}: #{e.message}" }
+        # Never block a login because of the plugin's own bookkeeping.
+        Rails.logger.error { "[oidc_login] after-login steps failed: #{e.class}: #{e.message}" }
         nil
       end
 
       private
+
+      def log_success(rack_env, auth_hash, user)
+        OidcLoginCore::AccessLog.mark_logged!(rack_env)
+        OidcLoginCore::AccessLog.event(:login_succeeded, logger: Rails.logger, request: rack_env,
+                                                         uid: external_id(auth_hash),
+                                                         user_id: user&.id, login: user&.login,
+                                                         admin: user&.admin? || nil)
+      end
+
+      def sync_groups(rack_env, auth_hash, user)
+        groups = auth_hash.dig("extra", "raw_info", OidcLoginCore::Config.groups_claim)
+        changes = OpenProject::OidcLogin::GroupSync.new(user:, claim_values: groups).call
+        return if changes.nil? || (changes[:added].empty? && changes[:removed].empty?)
+
+        OidcLoginCore::AccessLog.event(:groups_synced, logger: Rails.logger, request: rack_env,
+                                                       user_id: user.id, login: user.login,
+                                                       added: changes[:added], removed: changes[:removed])
+      rescue StandardError => e
+        # Never block a login because of group sync problems.
+        Rails.logger.error { "[oidc_login] group sync failed: #{e.class}: #{e.message}" }
+      end
+
+      def external_id(auth_hash) = auth_hash.dig("info", "uid") || auth_hash["uid"]
 
       # Raw id_token for id_token_hint on logout (RP-initiated logout).
       # Kept across the login session reset by Patches::LoginServicePatch.
@@ -41,9 +62,8 @@ module OpenProject::OidcLogin
       end
 
       def find_user(auth_hash)
-        external_id = auth_hash.dig("info", "uid") || auth_hash["uid"]
         UserAuthProviderLink
-          .with_identity_url("#{OidcLoginCore::Config::SLUG}:#{external_id}")
+          .with_identity_url("#{OidcLoginCore::Config::SLUG}:#{external_id(auth_hash)}")
           &.first
           &.principal
       end
