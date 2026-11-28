@@ -1,7 +1,7 @@
 # Upgrade safety net for the openproject-oidc_login plugin.
 #
 #   unit           plain-Ruby tests (config, logout, compatibility machinery)
-#   openproject    builds the lab image on each OpenProject version, boots it with
+#   openproject    builds the lab image from the packaged gem on each OpenProject version, boots it with
 #                  Keycloak, runs `rake openproject_oidc_login:check`, the smoke test and
 #                  an end-to-end SSO login (scripts/e2e-login.sh).
 #
@@ -53,6 +53,21 @@ jobs:
       OPENPROJECT_VERSION: ${{ matrix.openproject_version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+
+      # Test what users install: the image gets the files of the built .gem, not the
+      # source folder, so a file missing from the gemspec fails here.
+      - name: Build the gem and use its contents for the image
+        run: |
+          cd plugin/openproject-oidc_login
+          gem build openproject-oidc_login.gemspec --output "$RUNNER_TEMP/plugin.gem"
+          gem unpack "$RUNNER_TEMP/plugin.gem" --target "$RUNNER_TEMP/unpacked"
+          cd ..
+          rm -rf openproject-oidc_login
+          mv "$RUNNER_TEMP"/unpacked/* openproject-oidc_login
+          ls openproject-oidc_login
 
       - name: Build and start OpenProject + Keycloak
         run: docker compose up -d --build

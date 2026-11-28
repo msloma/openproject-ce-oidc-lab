@@ -1,0 +1,59 @@
+# Release of the openproject-oidc_login gem.
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# Checks the tag matches OidcLoginCore::VERSION and that CHANGELOG.md has a section for
+# it, runs the unit tests, builds the gem and publishes a GitHub release with the .gem
+# and its SHA-256 attached. The release notes are the version's CHANGELOG section.
+# Run the compatibility workflow on main first: this one does not boot OpenProject.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin/openproject-oidc_login
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+
+      - name: Tag matches the plugin version
+        run: |
+          version=$(ruby -r ./lib/oidc_login_core/version -e 'print OidcLoginCore::VERSION')
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match VERSION $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## " v "( |$)" { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          [ -s "$RUNNER_TEMP/notes.md" ] || { echo "CHANGELOG.md has no '## $VERSION' section"; exit 1; }
+
+      - name: Unit tests
+        run: for test in test/*_test.rb; do echo "== $test"; ruby -Ilib "$test"; done
+
+      - name: Build the gem
+        run: |
+          gem build openproject-oidc_login.gemspec
+          sha256sum "openproject-oidc_login-$VERSION.gem" > "openproject-oidc_login-$VERSION.gem.sha256"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "openproject-oidc_login-$VERSION.gem" "openproject-oidc_login-$VERSION.gem.sha256" \
+            --title "openproject-oidc_login $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag

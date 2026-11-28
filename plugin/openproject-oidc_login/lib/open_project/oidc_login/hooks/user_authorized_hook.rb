@@ -34,7 +34,13 @@ module OpenProject::OidcLogin
       end
 
       def sync_groups(rack_env, auth_hash, user)
-        groups = auth_hash.dig("extra", "raw_info", OidcLoginCore::Config.groups_claim)
+        claim = OidcLoginCore::Config.groups_claim
+        raw_info = auth_hash.dig("extra", "raw_info") || {}
+        # Entra group overage: the claim is replaced by a Graph pointer. Syncing an
+        # absent claim would remove every managed membership, so leave them alone.
+        return if raw_info[claim].nil? && raw_info.dig("_claim_names", claim)
+
+        groups = raw_info[claim]
         changes = OpenProject::OidcLogin::GroupSync.new(user:, claim_values: groups).call
         return if changes.nil? || (changes[:added].empty? && changes[:removed].empty?)
 

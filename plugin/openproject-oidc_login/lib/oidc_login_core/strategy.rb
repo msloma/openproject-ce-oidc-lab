@@ -156,7 +156,8 @@ module OidcLoginCore
       return unless user_claims.dig("_claim_names", Config.groups_claim)
 
       ::Rails.logger.warn do
-        "[oidc_login] groups overage for uid=#{uid}: groups must be fetched from Microsoft Graph (not implemented)"
+        "[oidc_login] groups overage for uid=#{uid}: groups must be fetched from Microsoft Graph (not implemented), " \
+          "group memberships left unchanged"
       end
     end
   end

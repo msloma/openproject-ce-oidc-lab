@@ -38,6 +38,13 @@ Atteso:
 > `*.localhost` è risolto a 127.0.0.1 da Chrome e Firefox. Se il tuo browser non lo fa, aggiungi
 > `127.0.0.1 keycloak.localhost` a `/etc/hosts`.
 
+## Installare il plugin su un'altra istanza
+
+Il plugin è una gem versionata (`plugin/openproject-oidc_login`), rilasciata con un tag `vX.Y.Z`
+e il file `.gem` allegato alla release GitHub. Installazione (Docker e pacchetti DEB/RPM),
+configurazione e versioni supportate sono nel [README del plugin](plugin/openproject-oidc_login/README.md)
+(in inglese); le modifiche nel [CHANGELOG](plugin/openproject-oidc_login/CHANGELOG.md).
+
 ## Passare a Microsoft Entra ID
 
 ```bash
@@ -48,7 +55,7 @@ OIDC_ENV_FILE=env/entra.env docker compose up -d openproject
 Le istruzioni per l'App Registration sono in testa a `env/entra.env.example`. Note su Entra:
 - `OIDC_LOGIN_UID_CLAIM=oid`: il `sub` di Entra è diverso per ogni app, `oid` è l'id stabile dell'utente
 - il claim `groups` contiene gli **object id** dei gruppi → usa `OIDC_LOGIN_GROUP_MAP`
-- oltre ~200 gruppi Entra non mette i gruppi nel token (overage → Graph): il plugin lo logga ma non lo gestisce
+- oltre ~200 gruppi Entra non mette i gruppi nel token (overage → Graph): il plugin lo logga e lascia invariati i gruppi dell'utente
 - logout lato IdP: `post_logout_redirect_uri` (default `https://localhost:8443/`) deve essere tra i redirect URI dell'App Registration
 
 ## HTTPS nel lab
