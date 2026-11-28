@@ -10,7 +10,14 @@ module OpenProject::OidcLogin
 
     register "openproject-oidc_login",
              author_url: "https://example.com",
-             bundled: false
+             bundled: false do
+      menu :admin_menu,
+           :oidc_login_access_events,
+           { controller: "/oidc_login/access_events", action: :index },
+           if: Proc.new { User.current.admin? },
+           parent: :authentication,
+           caption: ->(*) { I18n.t("oidc_login.access_events.menu") }
+    end
 
     # lib/oidc_login_core is loaded with require_relative by the gem entry point and
     # is needed while the middleware stack is built: keep it out of Zeitwerk
@@ -50,6 +57,9 @@ module OpenProject::OidcLogin
       # a core method that no longer exists.
       ::OpenProject::OidcLogin::CompatibilityCheck.boot!
       next if OidcLoginCore::Compatibility.blocked?
+
+      # Store access log events for the admin page (unless OIDC_LOGIN_ACCESS_LOG_DB=false).
+      ::OpenProject::OidcLogin::AccessEventSink.register!
 
       # Loading the listener classes registers them with OpenProject::Hook.
       ::OpenProject::OidcLogin::Hooks::LoginButtonHook

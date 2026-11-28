@@ -16,10 +16,19 @@ module OpenProject::OidcLogin
           post_logout_redirect_uri: OidcLoginCore::Config.post_logout_redirect_uri,
           discover: -> { OpenProject::OidcLogin::EndSessionDiscovery.call }
         )
+        log_oidc_logout(prev_session, prev_user, idp: !url.nil?)
         return super if url.nil?
 
         Rails.logger.info { "[oidc_login] RP-initiated logout for user ##{prev_user&.id}" }
         redirect_to url, allow_other_host: true
+      end
+
+      def log_oidc_logout(prev_session, prev_user, idp:)
+        return unless prev_session[:omniauth_provider].to_s == OidcLoginCore::Config::SLUG
+        return unless prev_user&.logged?
+
+        OidcLoginCore::AccessLog.event(:logout, logger: Rails.logger, request: request.env,
+                                                user_id: prev_user.id, login: prev_user.login, idp:)
       end
     end
   end

@@ -9,7 +9,7 @@ Gem::Specification.new do |s|
                   "with JIT user provisioning and optional group synchronisation."
   s.license     = "GPL-3.0-only"
 
-  s.files = Dir["{app,config,lib}/**/*"] + %w[README.md]
+  s.files = Dir["{app,config,db,lib}/**/*"] + %w[README.md]
   s.required_ruby_version = ">= 3.3"
 
   # Already part of the OpenProject bundle (git source in Gemfile.modules),
