@@ -4,9 +4,12 @@ Ambiente di test locale per un login OIDC custom su **OpenProject Community Edit
 
 | Servizio | URL | Credenziali |
 |---|---|---|
-| OpenProject CE 18 + plugin `openproject-oidc_login` | http://localhost:8080 | `admin` / `admin` (account locale d'emergenza) |
-| Keycloak 26 (realm `openproject` importato) | http://keycloak.localhost:8081 | `admin` / `admin` |
+| OpenProject CE 18 + plugin `openproject-oidc_login` | https://localhost:8443 | `admin` / `admin` (account locale d'emergenza) |
+| Keycloak 26 (realm `openproject` importato) | https://keycloak.localhost:8443 | `admin` / `admin` |
 | Utenti di test Keycloak | — | `alice`/`alice` (op-developers, other-team), `bob`/`bob` (op-managers), `carol`/`carol` (nessun gruppo) |
+
+Tutto passa da un reverse proxy TLS (nginx, porta 8443); `http://…:8080` fa redirect a https.
+OpenProject gira con `OPENPROJECT_HTTPS=true` e il plugin con `OIDC_LOGIN_ALLOW_HTTP=false`, come in produzione.
 
 ## Avvio
 
@@ -15,14 +18,20 @@ docker compose up -d --build      # la prima build/avvio di OpenProject richiede
 ./scripts/smoke-test.sh           # discovery, plugin caricato, bottone sulla pagina di login
 ```
 
-Poi su http://localhost:8080/login → **"Continua con Keycloak (dev)"** → login come `alice`.
+Al primo avvio il servizio `certs` crea in `./certs` una CA locale e il certificato per `localhost`
+e `keycloak.localhost`. **Importa `certs/lab-ca.crt` come CA attendibile** nel browser o nel sistema
+(macOS: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain certs/lab-ca.crt`;
+Firefox: Impostazioni → Certificati → Importa). I file restano tra un riavvio e l'altro; cancella `./certs`
+per rigenerarli (e reimporta la CA).
+
+Poi su https://localhost:8443/login → **"Continua con Keycloak (dev)"** → login come `alice`.
 
 Atteso:
 - utente creato al primo accesso (JIT) e attivato, senza passare dall'auto-registrazione
 - gruppi `op-developers` creati in OpenProject e membership assegnata; `other-team` ignorato (non ha prefisso `op-`)
 - secondo login: stesso utente (match su `sub` → `oidc_login:<sub>`)
 - togli `alice` da `op-developers` in Keycloak → al login successivo viene rimossa dal gruppo
-- logout da OpenProject → redirect al logout di Keycloak e ritorno su http://localhost:8080/; il login
+- logout da OpenProject → redirect al logout di Keycloak e ritorno su https://localhost:8443/; il login
   successivo richiede di nuovo le credenziali (sessione Keycloak chiusa)
 
 > `*.localhost` è risolto a 127.0.0.1 da Chrome e Firefox. Se il tuo browser non lo fa, aggiungi
@@ -39,7 +48,24 @@ Le istruzioni per l'App Registration sono in testa a `env/entra.env.example`. No
 - `OIDC_LOGIN_UID_CLAIM=oid`: il `sub` di Entra è diverso per ogni app, `oid` è l'id stabile dell'utente
 - il claim `groups` contiene gli **object id** dei gruppi → usa `OIDC_LOGIN_GROUP_MAP`
 - oltre ~200 gruppi Entra non mette i gruppi nel token (overage → Graph): il plugin lo logga ma non lo gestisce
-- logout lato IdP: `post_logout_redirect_uri` (default `http://localhost:8080/`) deve essere tra i redirect URI dell'App Registration
+- logout lato IdP: `post_logout_redirect_uri` (default `https://localhost:8443/`) deve essere tra i redirect URI dell'App Registration
+
+## HTTPS nel lab
+
+```
+browser ──https──► proxy nginx :8443 ─┬─ Host localhost           ─► openproject:80 (all-in-one)
+                   (alias di rete     └─ Host keycloak.localhost  ─► keycloak:8080 (http interno)
+                    keycloak.localhost)
+openproject ──https (back-channel: discovery, token, JWKS, userinfo)──► proxy ─► keycloak
+```
+
+- certificati: `docker/certs/gen-certs.sh` (servizio one-shot `certs`), CA valida 10 anni, certificato 825 giorni
+- OpenProject si fida della CA del lab tramite `SSL_CERT_FILE`/`CURL_CA_BUNDLE=/certs/ca-bundle.pem`
+  (CA pubbliche + CA del lab, quindi funziona anche con Entra ID)
+- Keycloak: `KC_HOSTNAME=https://keycloak.localhost:8443`, `KC_PROXY_HEADERS=xforwarded`, realm con `sslRequired=external`
+- `OPENPROJECT_HSTS=false` **solo nel lab**: l'HSTS vale per tutto l'host `localhost`, porte comprese.
+  In produzione lascia il default (`true`)
+- in produzione: certificato vero sul proxy, nessun `SSL_CERT_FILE` custom, `OIDC_LOGIN_ALLOW_HTTP=false` (default)
 
 ## Come funziona il plugin
 
@@ -108,7 +134,6 @@ end-to-end con Playwright contro questo compose.
 - **Direct login** (`omniauth_direct_login_provider`): il core cerca i provider in `AuthPlugin` → serve un redirect custom
 - **Disattivazione login con password:** possibile anche in CE, tenendo un admin locale d'emergenza
 - **Overage dei gruppi Entra** via Microsoft Graph
-- **HTTPS** davanti a OpenProject (`OPENPROJECT_HTTPS=true`) e `ALLOW_HTTP=false`
 - Hardening: rate limiting, audit log, test di sicurezza sul flusso
 
 ## Rischio di upgrade
@@ -122,5 +147,7 @@ Il plugin si appoggia su API interne del core. Verificale a ogni major di OpenPr
 - `Groups::CreateService`, `Groups::UpdateService` (`add_user_ids` / `remove_user_ids`)
 - `append_content_security_policy_directives`, controller Stimulus `omniauth-direct-login`
 - gem `opf/omniauth-openid-connect`
+- `OmniAuth::FlexibleBuilder` / `FlexibleStrategyClass` (modulo `auth_plugins`): estende `OmniAuth::Strategies::OpenIDConnect`
+  e quindi anche la nostra sottoclasse; `OidcLoginCore::Strategy.new` lo aggira (vedi commento nel codice)
 
 Scritto e verificato sul codice sorgente di OpenProject `dev` del 27/11/2026 (serie 18.x).
