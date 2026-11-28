@@ -105,6 +105,24 @@ module OidcLoginCore
       }
     end
 
+    # --- Logout ----------------------------------------------------------------
+
+    # RP-initiated logout: on logout also end the IdP session through the
+    # end_session_endpoint. Falls back to a local logout when the IdP has none.
+    def logout_at_idp?(env: ENV) = flag("LOGOUT_AT_IDP", true, env:)
+
+    # Override for IdPs whose discovery document lacks end_session_endpoint.
+    def end_session_endpoint(env: ENV) = fetch("END_SESSION_ENDPOINT", nil, env:)
+
+    # Where the IdP sends the browser after logout. Must be allowed at the IdP:
+    # Keycloak "Valid post logout redirect URIs", Entra one of the app's redirect URIs.
+    def post_logout_redirect_uri(env: ENV)
+      fetch("POST_LOGOUT_REDIRECT_URI", nil, env:) || begin
+        root = OpenProject::Configuration.rails_relative_url_root.to_s
+        "#{Setting.protocol}://#{Setting.host_name}#{root}/"
+      end
+    end
+
     # Origins the login form may POST/redirect to (CSP form-action).
     def form_action_origins(env: ENV)
       [issuer(env:), *list(fetch("ADDITIONAL_FORM_ACTION_URLS", "", env:))]

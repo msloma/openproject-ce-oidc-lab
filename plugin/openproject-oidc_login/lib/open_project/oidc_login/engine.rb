@@ -37,6 +37,14 @@ module OpenProject::OidcLogin
       # Loading the listener classes registers them with OpenProject::Hook.
       ::OpenProject::OidcLogin::Hooks::LoginButtonHook
       ::OpenProject::OidcLogin::Hooks::UserAuthorizedHook
+      ::OpenProject::OidcLogin::Hooks::UserLoggedInHook
+
+      # RP-initiated logout (no-op unless the plugin is enabled and the session
+      # came from it, see OidcLoginCore::Logout.redirect_url).
+      ::AccountController.prepend(::OpenProject::OidcLogin::Patches::AccountControllerPatch) unless
+        ::AccountController <= ::OpenProject::OidcLogin::Patches::AccountControllerPatch
+      ::Users::LoginService.prepend(::OpenProject::OidcLogin::Patches::LoginServicePatch) unless
+        ::Users::LoginService <= ::OpenProject::OidcLogin::Patches::LoginServicePatch
     end
   end
 end
