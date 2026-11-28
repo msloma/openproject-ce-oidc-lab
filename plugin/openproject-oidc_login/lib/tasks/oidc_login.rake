@@ -21,3 +21,14 @@ namespace :openproject_oidc_login do
     end
   end
 end
+
+# A fresh database gets the core schema with db:schema:load (OpenProject's docker
+# image and packaged installers do this on first start), which records only core
+# migrations. db:seed then aborts on this plugin's pending migrations. Apply them
+# right after the schema load so a first start works without a manual db:migrate.
+if Rake::Task.task_defined?("db:schema:load")
+  Rake::Task["db:schema:load"].enhance do
+    puts "openproject-oidc_login: applying plugin migrations after schema load"
+    ActiveRecord::Tasks::DatabaseTasks.migrate
+  end
+end

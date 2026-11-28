@@ -148,8 +148,10 @@ Gli stessi eventi finiscono anche nella tabella `oidc_login_access_events` e si 
 | `OIDC_LOGIN_ACCESS_LOG_DB` | `true` | `false` = solo righe di log, niente tabella/pagina |
 | `OIDC_LOGIN_ACCESS_LOG_RETENTION_DAYS` | `90` | eventi più vecchi cancellati (al massimo una volta l'ora); `0` = tieni tutto |
 
-La tabella arriva con una migration del plugin: dopo l'installazione serve `rake db:migrate`
-(l'immagine Docker all-in-one la esegue all'avvio).
+La tabella arriva con una migration del plugin. Su un database esistente la applica
+`rake db:migrate` (l'immagine Docker all-in-one lo esegue a ogni avvio). Su un database nuovo
+OpenProject carica solo lo schema del core (`db:schema:load`): il plugin aggancia quel task e
+applica subito le proprie migration, così il seed del primo avvio non si ferma.
 
 ## Test
 
