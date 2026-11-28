@@ -12,6 +12,16 @@ module OpenProject::OidcLogin
              author_url: "https://example.com",
              bundled: false
 
+    # lib/oidc_login_core is loaded with require_relative by the gem entry point and
+    # is needed while the middleware stack is built: keep it out of Zeitwerk
+    # (ActsAsOpEngine adds lib/ to eager_load_paths). Engine initializers run before
+    # the main autoloader is set up (Finisher :setup_main_autoloader). No `before:`
+    # here: it would also move the earlier register_plugin initializer ahead of the
+    # point where Redmine::Plugin is available.
+    initializer "openproject_oidc_login.ignore_core" do
+      Rails.autoloaders.main.ignore(File.expand_path("../../oidc_login_core", __dir__))
+    end
+
     # NOTE: we deliberately do NOT use OpenProject::Plugins::AuthPlugin.
     # Its provider registry (AuthPlugin.providers) is filtered by
     # EnterpriseToken.allows_to?(:sso_auth_providers), so any provider registered

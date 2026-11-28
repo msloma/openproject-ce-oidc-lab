@@ -1,35 +1,63 @@
-# OpenProject CE + Keycloak + openproject-oidc_login, ready for local tests.
+# OpenProject CE + Keycloak + openproject-oidc_login, ready for local tests, over HTTPS.
 #
 #   docker compose up -d --build
-#   OpenProject: http://localhost:8080        (admin / admin, change it on first login)
-#   Keycloak:    http://keycloak.localhost:8081 (admin / admin)
+#   OpenProject: https://localhost:8443           (admin / admin, change it on first login)
+#   Keycloak:    https://keycloak.localhost:8443  (admin / admin)
+#   http://...:8080 redirects to https.
+#
+# TLS: the one-shot "certs" service creates a local CA and a certificate in ./certs
+# (kept across restarts). Import ./certs/lab-ca.crt in your browser/OS to trust it.
+# OpenProject trusts it through SSL_CERT_FILE, so OIDC runs with
+# OIDC_LOGIN_ALLOW_HTTP=false, as in production.
 #
 # Switch to Microsoft Entra ID:  OIDC_ENV_FILE=env/entra.env docker compose up -d
 #
 # Why "keycloak.localhost"? The OIDC issuer must be identical for the browser and
 # for OpenProject's back-channel calls (discovery, token, JWKS). Browsers resolve
-# *.localhost to 127.0.0.1 (-> published port 8081); inside the compose network the
-# same name is a network alias of the Keycloak container, listening on 8081 too.
+# *.localhost to 127.0.0.1 (-> published port 8443, the proxy); inside the compose
+# network the same name is a network alias of the proxy, listening on 8443 too.
 
 name: op-oidc-lab
 
 services:
-  keycloak:
-    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.4}
-    command: ["start-dev", "--import-realm", "--http-port=8081"]
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
-      KC_HOSTNAME: http://keycloak.localhost:8081
-      KC_HEALTH_ENABLED: "true"
-    ports:
-      - "8081:8081"
+  certs:
+    # Reuses the OpenProject base image (openssl + public CAs, already pulled for the build)
+    image: openproject/openproject:${OPENPROJECT_VERSION:-18-rc}
+    entrypoint: ["sh", "/gen-certs.sh"]
     volumes:
-      - ./keycloak/realm-openproject.json:/opt/keycloak/data/import/realm-openproject.json:ro
+      - ./docker/certs/gen-certs.sh:/gen-certs.sh:ro
+      - ./certs:/certs
+    restart: "no"
+
+  proxy:
+    image: nginx:${NGINX_VERSION:-1.27-alpine}
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+    ports:
+      - "8443:8443"
+      - "8080:8080"
+    volumes:
+      - ./docker/proxy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/certs:ro
     networks:
       default:
         aliases:
           - keycloak.localhost
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.4}
+    # start-dev serves plain http on 8080, reachable only inside the compose
+    # network; TLS is terminated by the proxy.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: https://keycloak.localhost:8443
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./keycloak/realm-openproject.json:/opt/keycloak/data/import/realm-openproject.json:ro
 
   openproject:
     build:
@@ -39,19 +67,28 @@ services:
         OPENPROJECT_VERSION: ${OPENPROJECT_VERSION:-18-rc}
     image: op-oidc-lab/openproject:local
     depends_on:
-      - keycloak
-    ports:
-      - "8080:80"
+      certs:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_started
     environment:
       SECRET_KEY_BASE: dev-only-secret-key-base-change-me
-      OPENPROJECT_HOST__NAME: localhost:8080
-      OPENPROJECT_HTTPS: "false"
+      OPENPROJECT_HOST__NAME: localhost:8443
+      OPENPROJECT_HTTPS: "true"
+      # DEV ONLY: HSTS is sent for the whole host name, ports ignored. On "localhost"
+      # it would force https on every other local app too. Keep the default (true)
+      # in production. The proxy already redirects http -> https.
+      OPENPROJECT_HSTS: "false"
       OPENPROJECT_DEFAULT__LANGUAGE: it
+      # Public CAs + lab CA, for back-channel calls to the IdP (Ruby/OpenSSL and curl)
+      SSL_CERT_FILE: /certs/ca-bundle.pem
+      CURL_CA_BUNDLE: /certs/ca-bundle.pem
     env_file:
       - ${OIDC_ENV_FILE:-env/keycloak.env}
     volumes:
       - pgdata:/var/openproject/pgdata
       - assets:/var/openproject/assets
+      - ./certs:/certs:ro
 
 volumes:
   pgdata:

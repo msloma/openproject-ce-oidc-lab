@@ -2,7 +2,7 @@
   "realm": "openproject",
   "displayName": "OpenProject Lab",
   "enabled": true,
-  "sslRequired": "none",
+  "sslRequired": "external",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
   "groups": [
@@ -23,10 +23,10 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://localhost:8080/auth/oidc_login/callback"],
-      "webOrigins": ["http://localhost:8080"],
+      "redirectUris": ["https://localhost:8443/auth/oidc_login/callback"],
+      "webOrigins": ["https://localhost:8443"],
       "attributes": {
-        "post.logout.redirect.uris": "http://localhost:8080/*"
+        "post.logout.redirect.uris": "https://localhost:8443/*"
       },
       "protocolMappers": [
         {
