@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end SSO test against the running lab (docker compose up -d), no browser needed:
-#   1. login as alice through Keycloak, the way a browser does it (cookies, CSRF, redirects)
+#   1. login as alice through Keycloak, the way a browser does it (cookies, CSRF, redirects),
+#      with PKCE S256 (the lab's Keycloak client requires it)
 #   2. check the OpenProject session belongs to alice
 #   3. check group sync: op-developers yes, other-team no
 #   4. check logout redirects to Keycloak's end_session_endpoint (RP-initiated logout)
@@ -51,6 +52,13 @@ token=$(sed -n '/id="oidc-login-start-form"/,/<\/form>/p' "$work/start.html" \
 echo "2) request phase redirects to Keycloak"
 auth_url=$(location -X POST --data-urlencode "authenticity_token=$token" "$OP/auth/oidc_login")
 [[ "$auth_url" == "$KEYCLOAK"/* ]] || fail "expected a redirect to $KEYCLOAK, got '${auth_url:-none}'"
+[[ "$auth_url" == *"code_challenge_method=S256"* && "$auth_url" == *"code_challenge="* ]] \
+  || fail "authorize URL has no PKCE S256 code_challenge: $auth_url"
+
+echo "2b) Keycloak enforces PKCE: the same request without code_challenge is refused"
+no_pkce=$(echo "$auth_url" | sed -E 's/[?&]code_challenge(_method)?=[^&]*//g; s/^([^?]*)&/\1?/')
+refused=$(location "$no_pkce")
+[[ "$refused" == *"error=invalid_request"* ]] || fail "Keycloak accepted an authorize request without PKCE (got '${refused:-no redirect}')"
 
 echo "3) Keycloak login form"
 "${CURL[@]}" -fsS "$auth_url" -o "$work/kc.html"
@@ -100,4 +108,4 @@ stored=$(docker compose exec -T openproject bash -lc \
 echo "   stored: ${stored:-none}"
 [[ ",$stored," == *",login_succeeded,"* && ",$stored," == *",logout,"* ]] || fail "access events for $USERNAME not stored in the database"
 
-echo "OK - SSO login, group sync, RP-initiated logout and access log work for $USERNAME"
+echo "OK - SSO login with PKCE, group sync, RP-initiated logout and access log work for $USERNAME"

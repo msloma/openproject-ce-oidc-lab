@@ -80,9 +80,9 @@ openproject ──https (back-channel: discovery, token, JWKS, userinfo)──�
 ```
 /login ── bottone (hook view_account_login_auth_provider)
    └─► GET  /oidc_login/start      pagina intermedia: CSP form-action += origin IdP, auto-submit
-        └─► POST /auth/oidc_login  middleware OmniAuth del plugin (CSRF, state, nonce) → redirect IdP
+        └─► POST /auth/oidc_login  middleware OmniAuth del plugin (CSRF, state, nonce, PKCE S256) → redirect IdP
              └─► GET /auth/oidc_login/callback
-                  ├─ strategy: code → token, verifica firma id_token (JWKS da discovery), claim
+                  ├─ strategy: code + code_verifier → token, verifica firma id_token (JWKS da discovery), claim
                   └─ core OmniAuthLoginController → Authentication::OmniauthService
                        ├─ trova/crea utente, link AuthProvider "oidc_login"
                        ├─ hook omniauth_user_authorized → GroupSync (solo gruppi "op-*")
@@ -112,6 +112,7 @@ servizi di provisioning del core, che non hanno questo controllo. Il codice Ente
 | `LOGIN_CLAIM` | `preferred_username` | |
 | `EMAIL_CLAIMS` | `email,upn,preferred_username` | primo valorizzato |
 | `CLIENT_AUTH_METHOD` | `basic` | `post` = client_secret_post |
+| `PKCE` | `true` | PKCE S256 oltre al client secret (vedi sotto); `false` solo per IdP che rifiutano `code_challenge` |
 | `PROMPT` | — | es. `select_account`, `login` |
 | `GROUP_SYNC` / `GROUP_PREFIX` / `GROUP_CREATE` | `false` / `op-` / `true` | gestisce solo gruppi col prefisso |
 | `GROUP_MAP` | — | JSON `{"valore-claim":"nome-gruppo-OP"}` |
@@ -124,6 +125,25 @@ servizi di provisioning del core, che non hanno questo controllo. Il codice Ente
 | `ALLOW_HTTP` | `false` | **solo dev**: discovery su http |
 | `ACCESS_LOG` | `true` | una riga JSON per ogni evento SSO nel log di OpenProject, più la pagina admin (vedi sotto) |
 | `COMPATIBILITY_CHECK` | `disable` | cosa fare all'avvio se il core non è compatibile: `disable`, `strict`, `warn`, `off` (vedi sotto) |
+
+## PKCE
+
+La strategy OIDC inclusa in OpenProject (`opf/omniauth-openid-connect`) non supporta PKCE: lo
+aggiunge il plugin (`lib/oidc_login_core/pkce.rb`), metodo S256, sempre insieme al client secret.
+
+- **richiesta:** un `code_verifier` casuale (86 caratteri) va in sessione, il suo `code_challenge`
+  nell'URL di autorizzazione (`Strategy#authorize_options`)
+- **callback:** il verifier esce dalla sessione (vale per un solo code) ed entra nella richiesta al token
+  endpoint. Il plugin estende il client `rack-oauth2` della strategy (`Client#access_token!`, API pubblica)
+  invece di riscrivere il metodo privato `access_token` della gem opf
+
+Nel lab il client Keycloak **richiede** PKCE (`pkce.code.challenge.method: S256` nel realm, in console:
+Client → Advanced → *Proof Key for Code Exchange Code Challenge Method*). Il realm viene importato solo
+quando il container Keycloak è nuovo: su un lab già avviato usa `docker compose up -d --force-recreate keycloak`.
+`scripts/e2e-login.sh` controlla che l'URL di autorizzazione contenga il `code_challenge` e che Keycloak
+rifiuti la stessa richiesta senza.
+
+Entra ID accetta PKCE anche dalle app *Web* con secret, senza configurazione.
 
 ## Access log
 
@@ -182,7 +202,6 @@ che la prossima release del core romperà il plugin.
 ## Cosa manca (TODO prima di andare in produzione)
 
 - ~~**Logout lato IdP (RP-initiated)**~~: fatto (MSL-54). Manca il back-channel logout (logout avviato dall'IdP)
-- **PKCE:** la strategy OIDC inclusa in OpenProject non lo supporta; il client resta confidenziale con secret
 - **Direct login** (`omniauth_direct_login_provider`): il core cerca i provider in `AuthPlugin` → serve un redirect custom
 - **Disattivazione login con password:** possibile anche in CE, tenendo un admin locale d'emergenza
 - **Overage dei gruppi Entra** via Microsoft Graph
@@ -211,6 +230,8 @@ I controlli sono in `lib/oidc_login_core/compatibility.rb` e coprono:
 - `Groups::CreateService`, `Groups::UpdateService` (`add_user_ids` / `remove_user_ids`)
 - `append_content_security_policy_directives`, controller Stimulus `omniauth-direct-login`
 - gem `opf/omniauth-openid-connect`
+- PKCE: `OmniAuth::Strategies::OpenIDConnect#authorize_options` e `#client` (arità 0), `Rack::OAuth2::Client#access_token!`.
+  Se la strategy smettesse di chiamarli, il client Keycloak del lab (che richiede PKCE) farebbe fallire l'e2e in CI
 - `OmniAuth::FlexibleBuilder` / `FlexibleStrategyClass` (modulo `auth_plugins`): estende `OmniAuth::Strategies::OpenIDConnect`
   e quindi anche la nostra sottoclasse; `OidcLoginCore::Strategy.new` lo aggira (vedi commento nel codice)
 
