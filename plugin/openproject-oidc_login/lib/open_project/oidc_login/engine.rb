@@ -61,6 +61,10 @@ module OpenProject::OidcLogin
       # Store access log events for the admin page (unless OIDC_LOGIN_ACCESS_LOG_DB=false).
       ::OpenProject::OidcLogin::AccessEventSink.register!
 
+      # Password login off with an emergency admin (core OPENPROJECT_PASSWORD__LOGIN):
+      # access log events, SSO takeover guard, boot warnings.
+      ::OpenProject::OidcLogin::BreakGlass.register!
+
       # Loading the listener classes registers them with OpenProject::Hook.
       ::OpenProject::OidcLogin::Hooks::LoginButtonHook
       ::OpenProject::OidcLogin::Hooks::UserAuthorizedHook

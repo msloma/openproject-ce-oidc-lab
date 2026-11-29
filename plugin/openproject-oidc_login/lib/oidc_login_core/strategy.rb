@@ -43,6 +43,7 @@ module OidcLoginCore
       return fail!(:oidc_login_unavailable) unless Config.enabled?
 
       prepare!
+      AccessLog.take_denial # drop a reason left over by an earlier request on this thread
       response = super
       log_unlogged_callback(response) unless AccessLog.logged?(env)
       response
@@ -103,11 +104,12 @@ module OidcLoginCore
       status, headers, = response
       auth = env["omniauth.auth"]
 
+      denial = AccessLog.take_denial
       if auth
         location = headers && (headers["location"] || headers["Location"])
+        reason = denial || (location ? "redirected to #{URI.parse(location.to_s).path}" : "status #{status}")
         AccessLog.event(:login_denied, logger: ::Rails.logger, request: env,
-                                       uid: auth["uid"], login: auth.dig("info", "login"),
-                                       reason: location ? "redirected to #{URI.parse(location.to_s).path}" : "status #{status}")
+                                       uid: auth["uid"], login: auth.dig("info", "login"), reason:)
       else
         reason = status.to_i == 401 ? "invalid_state" : "status #{status}"
         AccessLog.event(:login_failed, logger: ::Rails.logger, request: env, phase: "callback", reason:)

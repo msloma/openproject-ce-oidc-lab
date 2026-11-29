@@ -16,6 +16,10 @@ module OidcLoginCore
   #                    (locked, registration disabled, invalid attributes, ...)
   #   logout           session ended (idp: true when the IdP session is ended too)
   #   groups_synced    managed group memberships changed during login
+  #   password_login   password sign-in while password login is restricted
+  #                    (OPENPROJECT_PASSWORD__LOGIN=none or except_sso), e.g. the
+  #                    emergency admin. break_glass: true for bypass accounts
+  #   password_login_failed  refused password sign-in while it is restricted
   #
   # Personal data is limited to what an access log needs: user id, login, external
   # id (sub/oid), IP address and user agent. No e-mail, no tokens, no claims.
@@ -36,7 +40,11 @@ module OidcLoginCore
     # callback wrapper does not log it a second time.
     LOGGED_KEY = "oidc_login.access_logged"
 
-    WARN_EVENTS = %w[login_failed login_denied].freeze
+    # Thread-local reason for a refusal decided inside core's callback (see
+    # #note_denial), read back by the strategy when it logs login_denied.
+    DENIAL_KEY = :oidc_login_denial_reason
+
+    WARN_EVENTS = %w[login_failed login_denied password_login_failed].freeze
 
     @sinks = {}
 
@@ -69,13 +77,18 @@ module OidcLoginCore
               .then { |h| sanitize(h) }
 
       line = "#{TAG} #{JSON.generate(entry)}"
-      WARN_EVENTS.include?(entry[:event]) ? logger.warn(line) : logger.info(line)
+      warning?(entry) ? logger.warn(line) : logger.info(line)
       deliver(entry, logger)
       entry
     rescue StandardError => e
       # Logging must never break a login.
       logger.error("[oidc_login] access log failed: #{e.class}: #{e.message}")
       nil
+    end
+
+    # Failures, refusals and every break-glass (emergency) sign-in.
+    def warning?(entry)
+      WARN_EVENTS.include?(entry[:event].to_s) || entry[:break_glass] == true
     end
 
     def deliver(entry, logger)
@@ -121,6 +134,17 @@ module OidcLoginCore
     def truncate(text, max)
       text = text.gsub(/[[:cntrl:]]/, " ")
       text.length > max ? "#{text[0, max - 1]}…" : text
+    end
+
+    # An authorization callback runs inside core's callback controller and has no
+    # Rack env, only the auth hash: it leaves the reason here for the strategy.
+    def note_denial(reason)
+      Thread.current[DENIAL_KEY] = reason.to_s
+    end
+
+    # Returns and clears the noted reason.
+    def take_denial
+      Thread.current[DENIAL_KEY].tap { Thread.current[DENIAL_KEY] = nil }
     end
 
     def logged?(rack_env) = rack_env && rack_env[LOGGED_KEY] ? true : false

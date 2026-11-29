@@ -2,7 +2,7 @@ it:
   oidc_login:
     access_events:
       title: "Log accessi SSO"
-      description: "Accessi, errori, logout e modifiche ai gruppi dal single sign-on. Gli eventi più vecchi di %{days} giorni vengono cancellati (OIDC_LOGIN_ACCESS_LOG_RETENTION_DAYS)."
+      description: "Accessi, errori, logout e modifiche ai gruppi dal single sign-on, più gli accessi con password quando il login con password è limitato. Gli eventi più vecchi di %{days} giorni vengono cancellati (OIDC_LOGIN_ACCESS_LOG_RETENTION_DAYS)."
       menu: "Log accessi SSO"
       all_events: "Tutti gli eventi"
       time: "Ora"
@@ -17,3 +17,7 @@ it:
         login_denied: "Accesso rifiutato"
         logout: "Logout"
         groups_synced: "Gruppi modificati"
+        password_login: "Accesso con password"
+        password_login_failed: "Accesso con password non riuscito"
+    break_glass:
+      sso_refused: "Questo account è un account locale d'emergenza e non può essere usato tramite single sign-on."

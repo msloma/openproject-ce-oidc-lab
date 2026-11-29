@@ -176,6 +176,28 @@ class CompatibilityTest < Minitest::Test
     assert_match(%r{routes to sso#back}, moved.first.detail)
   end
 
+  # --- password login (rake only) ---
+
+  def test_password_login_checks_outside_openproject
+    results = C.run(C.password_login_checks(recognize: ->(_) { { controller: "account", action: "internal_login" } }))
+                  .to_h { |r| [r.name, r] }
+    assert results["internal_login_route"].ok
+    assert_equal "Users::PasswordLogin is not defined", results["password_login_policy"].detail
+    refute results["sso_authorization_callbacks"].ok
+  end
+
+  def test_password_login_checks_are_not_boot_checks
+    names = C.password_login_checks(recognize: ->(_) { {} }).map(&:name)
+    assert_empty names & C.runtime_checks.map(&:name),
+                 "a core change here must not switch SSO off at boot"
+  end
+
+  def test_internal_login_route_moved
+    moved = C.run(C.password_login_checks(recognize: ->(_) { { controller: "sessions", action: "new" } }))
+             .find { |r| r.name == "internal_login_route" }
+    assert_match(%r{routes to sessions#new}, moved.detail)
+  end
+
   # --- source checks ---
 
   def test_source_checks_need_all_patterns_in_one_file
@@ -190,6 +212,10 @@ class CompatibilityTest < Minitest::Test
       write.call("app/services/users/login_service.rb",
                  "context = { user:, request:, session: }\nOpenProject::Hook.call_hook(:user_logged_in, context)\n")
       write.call("app/controllers/concerns/registration.rb", "session[:omniauth_provider] = auth_hash[:provider]\n")
+      write.call("app/controllers/account_controller.rb",
+                 "def password_authentication(username, password)\n" \
+                 "        flash_and_log_invalid_credentials(sso_hint: true)\n" \
+                 "        render status: :unprocessable_content\n")
       # add and remove in different files: must fail
       write.call("app/services/groups/a.rb", "params[:add_user_ids]\n")
       write.call("app/services/groups/b.rb", "params[:remove_user_ids]\n")
@@ -200,6 +226,21 @@ class CompatibilityTest < Minitest::Test
 
       write.call("app/services/groups/b.rb", "params[:add_user_ids]\nparams[:remove_user_ids]\n")
       assert C.run(C.source_checks(root)).all?(&:ok)
+    end
+  end
+
+  def test_failed_password_status_accepts_both_rack_names
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, "app/controllers"))
+      check = -> { C.run(C.source_checks(root)).find { |r| r.name == "failed_password_login_status" } }
+      %w[unprocessable_entity unprocessable_content].each do |name|
+        File.write(File.join(root, "app/controllers/account_controller.rb"),
+                   "def password_authentication(u, p)\n  flash_and_log_invalid_credentials\n  render status: :#{name}\n")
+        assert check.call.ok, name
+      end
+      File.write(File.join(root, "app/controllers/account_controller.rb"),
+                 "def password_authentication(u, p)\n  flash_and_log_invalid_credentials\n  redirect_to signin_path\n")
+      refute check.call.ok
     end
   end
 

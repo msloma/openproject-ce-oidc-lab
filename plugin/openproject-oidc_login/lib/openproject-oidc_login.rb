@@ -10,6 +10,7 @@
 require_relative "oidc_login_core/compatibility"
 require_relative "oidc_login_core/config"
 require_relative "oidc_login_core/access_log"
+require_relative "oidc_login_core/password_login"
 require_relative "oidc_login_core/logout"
 require_relative "oidc_login_core/strategy"
 

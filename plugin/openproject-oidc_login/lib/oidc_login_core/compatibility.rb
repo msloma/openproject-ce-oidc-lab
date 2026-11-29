@@ -252,6 +252,37 @@ module OidcLoginCore
       ]
     end
 
+    # Password login off with an emergency admin (OidcLoginCore::PasswordLogin).
+    # Rake task only: if core changes this, SSO keeps working and only the
+    # break-glass extras (access log events, takeover guard) stop, so it must
+    # not switch the plugin off at boot.
+    #   recognize: as for #route_checks
+    def password_login_checks(recognize:)
+      [
+        Check.new(name: "password_login_policy",
+                  description: "Users::PasswordLogin (mode, restricted?, allowed?, bypass?) decides who may use a password",
+                  probe: lambda {
+                    require_constant("Users::PasswordLogin") do |klass|
+                      missing = %i[mode restricted? none? allowed? bypass? bypass_logins].reject { |m| klass.respond_to?(m) }
+                      missing.empty? ? true : "Users::PasswordLogin lacks #{missing.join(', ')}"
+                    end
+                  }),
+        Check.new(name: "sso_authorization_callbacks",
+                  description: "OpenProject::OmniAuth::Authorization.authorize_user for the break-glass takeover guard",
+                  probe: -> { require_class_method("OpenProject::OmniAuth::Authorization", :authorize_user) }),
+        Check.new(name: "internal_login_route",
+                  description: "/login/internal routes to account#internal_login (emergency admin sign-in page)",
+                  probe: lambda {
+                    route = recognize.call("/login/internal")
+                    if route[:controller].to_s == "account" && route[:action].to_s == "internal_login"
+                      true
+                    else
+                      "/login/internal routes to #{route[:controller]}##{route[:action]}"
+                    end
+                  })
+      ]
+    end
+
     # --- Source checks (rake task / CI) ----------------------------------------
 
     # `root` is the OpenProject checkout (Rails.root). Each check greps core
@@ -266,8 +297,13 @@ module OidcLoginCore
                      "core calls omniauth_user_authorized with auth_hash and controller",
                      "app/**/*.rb", /call_hook[\s(]*:omniauth_user_authorized\b.*auth_hash.*controller/),
         source_check(root, "hook_user_logged_in",
-                     "core calls user_logged_in with the session",
-                     "app/**/*.rb", /call_hook[\s(]*:user_logged_in\b/, /\{[^}]*\bsession:[^}]*\}/),
+                     "core calls user_logged_in with the user, request and session",
+                     "app/**/*.rb", /call_hook[\s(]*:user_logged_in\b/,
+                     /\{[^}]*\buser:[^}]*\}/, /\{[^}]*\brequest:[^}]*\}/, /\{[^}]*\bsession:[^}]*\}/),
+        source_check(root, "failed_password_login_status",
+                     "AccountController answers a refused password login with 422 (logged as password_login_failed)",
+                     "app/controllers/account_controller.rb",
+                     /def password_authentication\b/, /flash_and_log_invalid_credentials[^\n]*\n\s*render status: :unprocessable_(?:content|entity)/),
         source_check(root, "session_omniauth_provider",
                      "core stores the provider name in session[:omniauth_provider]",
                      "app/**/*.rb", /session\[:omniauth_provider\]\s*=/),

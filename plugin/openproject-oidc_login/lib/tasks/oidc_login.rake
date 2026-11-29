@@ -13,6 +13,9 @@ namespace :openproject_oidc_login do
     results = checker.full_report
     results.each { |result| puts result }
 
+    puts "Password login (informational):"
+    OpenProject::OidcLogin::BreakGlass.report_lines.each { |line| puts "  #{line}" }
+
     failed = compat.failures(results)
     if failed.empty?
       puts "All #{results.size} checks passed."
