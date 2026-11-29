@@ -9,7 +9,7 @@ module OpenProject::OidcLogin
     include OpenProject::Plugins::ActsAsOpEngine
 
     register "openproject-oidc_login",
-             author_url: "https://example.com",
+             author_url: "https://github.com/msloma/openproject-ce-oidc-lab",
              bundled: false do
       menu :admin_menu,
            :oidc_login_access_events,
