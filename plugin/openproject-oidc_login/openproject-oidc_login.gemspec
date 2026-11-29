@@ -13,7 +13,7 @@ Gem::Specification.new do |s|
                   "RP-initiated logout, an SSO access log and an upgrade compatibility check."
   s.license     = "GPL-3.0-only"
 
-  s.files = Dir["{app,config,db,lib}/**/*"] + %w[README.md CHANGELOG.md LICENSE]
+  s.files = Dir["{app,config,db,lib}/**/*"] + %w[README.md CHANGELOG.md LICENSE openproject-oidc_login.gemspec]
   s.required_ruby_version = ">= 3.3"
 
   # Already part of the OpenProject bundle (git source in Gemfile.modules),
