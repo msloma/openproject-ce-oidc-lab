@@ -2,6 +2,7 @@
 
 module OpenProject
   module OidcLogin
+    VERSION = OidcLoginCore::VERSION
   end
 end
 

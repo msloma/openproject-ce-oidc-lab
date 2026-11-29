@@ -48,6 +48,11 @@ module OidcLoginCore
     def email_claims(env: ENV)   = list(fetch("EMAIL_CLAIMS", "email,upn,preferred_username", env:))
     def groups_claim(env: ENV)   = fetch("GROUPS_CLAIM", "groups", env:)
 
+    # PKCE S256 in the authorization code flow, on top of the client secret.
+    # Keycloak and Entra ID accept it from confidential clients. Turn it off only
+    # for an IdP that rejects the code_challenge parameters.
+    def pkce?(env: ENV)          = flag("PKCE", true, env:)
+
     def scope(env: ENV)
       list(fetch("SCOPE", "openid email profile", env:)).map(&:to_sym)
     end

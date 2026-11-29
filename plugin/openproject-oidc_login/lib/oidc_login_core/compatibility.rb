@@ -231,6 +231,17 @@ module OidcLoginCore
                       return result unless result == true
                     end
                     require_class_method("OpenIDConnect::Discovery::Provider::Config", :discover!)
+                  }),
+        # PKCE: the code_challenge is added to the strategy's authorize options,
+        # the code_verifier to rack-oauth2's token request (see Pkce).
+        Check.new(name: "pkce_hooks",
+                  description: "opf strategy #authorize_options and #client, rack-oauth2 Client#access_token!",
+                  probe: lambda {
+                    %i[authorize_options client].each do |m|
+                      result = require_instance_method("OmniAuth::Strategies::OpenIDConnect", m, arity: 0)
+                      return result unless result == true
+                    end
+                    require_instance_method("Rack::OAuth2::Client", :access_token!)
                   })
       ]
     end

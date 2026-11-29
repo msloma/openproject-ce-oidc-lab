@@ -11,6 +11,7 @@ module OidcLoginCore
   #   * merged id_token + userinfo claims in extra.raw_info (Entra puts groups and
   #     oid only in the id_token, Keycloak can put them in both)
   #   * lazy redirect_uri + AuthProvider record creation (needs the database)
+#   * PKCE S256 (see Pkce), which the opf strategy does not support
   #
   # Its auth hash is consumed by OpenProject core's OmniAuthLoginController via
   # the regular /auth/:provider/callback route.
@@ -44,6 +45,10 @@ module OidcLoginCore
 
       prepare!
       AccessLog.take_denial # drop a reason left over by an earlier request on this thread
+      # Always taken out of the session: a verifier is valid for one code only.
+      # Not handed to the client here: the client must be built after the
+      # parent's discover! has set the endpoints (see #client).
+      @pkce_code_verifier = session.delete(Pkce::SESSION_KEY)
       response = super
       log_unlogged_callback(response) unless AccessLog.logged?(env)
       response
@@ -59,6 +64,21 @@ module OidcLoginCore
                                        reason: [message_key, exception&.message].compact.join(": "))
       end
       super
+    end
+
+    # Request phase: called by the opf strategy's #authorize_uri.
+    def authorize_options
+      return super unless Config.pkce?
+
+      verifier = Pkce.generate_verifier
+      session[Pkce::SESSION_KEY] = verifier
+      super.merge(code_challenge: Pkce.challenge(verifier), code_challenge_method: Pkce::METHOD)
+    end
+
+    # The opf strategy memoizes its client in @client: extend it once so the
+    # token request carries the PKCE code_verifier read in #callback_phase.
+    def client
+      @client ||= super.extend(Pkce::TokenRequest).tap { |c| c.pkce_code_verifier = @pkce_code_verifier }
     end
 
     def uid
@@ -158,7 +178,8 @@ module OidcLoginCore
       return unless user_claims.dig("_claim_names", Config.groups_claim)
 
       ::Rails.logger.warn do
-        "[oidc_login] groups overage for uid=#{uid}: groups must be fetched from Microsoft Graph (not implemented)"
+        "[oidc_login] groups overage for uid=#{uid}: groups must be fetched from Microsoft Graph (not implemented), " \
+          "group memberships left unchanged"
       end
     end
   end
