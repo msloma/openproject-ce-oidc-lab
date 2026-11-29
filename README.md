@@ -4,7 +4,7 @@ Ambiente di test locale per un login OIDC custom su **OpenProject Community Edit
 
 | Servizio | URL | Credenziali |
 |---|---|---|
-| OpenProject CE 18 + plugin `openproject-oidc_login` | https://localhost:8443 | `admin` / `admin` (account locale d'emergenza) |
+| OpenProject CE 18 + plugin `openproject-oidc_login` | https://localhost:8443 | solo SSO; admin d'emergenza `admin` / `admin` su https://localhost:8443/login/internal |
 | Keycloak 26 (realm `openproject` importato) | https://keycloak.localhost:8443 | `admin` / `admin` |
 | Utenti di test Keycloak | — | `alice`/`alice` (op-developers, other-team), `bob`/`bob` (op-managers), `carol`/`carol` (nessun gruppo) |
 
@@ -17,6 +17,7 @@ OpenProject gira con `OPENPROJECT_HTTPS=true` e il plugin con `OIDC_LOGIN_ALLOW_
 docker compose up -d --build      # la prima build/avvio di OpenProject richiede qualche minuto
 ./scripts/smoke-test.sh           # discovery, plugin caricato, bottone sulla pagina di login
 ./scripts/e2e-login.sh            # login SSO completo come alice, group sync, logout presso Keycloak, access log
+./scripts/e2e-password-login.sh   # login con password spento, admin d'emergenza, log degli accessi con password
 ```
 
 Al primo avvio il servizio `certs` crea in `./certs` una CA locale e il certificato per `localhost`
@@ -161,6 +162,8 @@ Ogni evento SSO scrive una riga nel log di OpenProject (stdout nel container), c
 | `login_denied` | warn | login all'IdP riuscito ma OpenProject rifiuta l'utente (bloccato, registrazione disattivata, attributi non validi) |
 | `logout` | info | logout di una sessione SSO; `idp: true` se è stata chiusa anche la sessione IdP |
 | `groups_synced` | info | membership dei gruppi gestiti cambiate al login (`added`, `removed`) |
+| `password_login` | info, warn se `break_glass` | accesso con password mentre il login con password è limitato (`provider: password`) |
+| `password_login_failed` | warn | accesso con password rifiutato mentre è limitato (vedi sotto) |
 
 Campi comuni: `ip` (rispetta i proxy fidati di Rails), `user_agent` (max 256 caratteri), `request_id`
 (lo stesso delle righe di log di Rails). Niente e-mail, token o claim. Una password sbagliata non
@@ -180,11 +183,58 @@ La tabella arriva con una migration del plugin. Su un database esistente la appl
 OpenProject carica solo lo schema del core (`db:schema:load`): il plugin aggancia quel task e
 applica subito le proprie migration, così il seed del primo avvio non si ferma.
 
+## Login con password spento e admin d'emergenza
+
+Il lab parte **solo SSO**: nessuno entra con la password, tranne gli account d'emergenza (break-glass).
+È una funzione del core di OpenProject 18, disponibile anche in CE; la pagina admin per configurarla
+è Enterprise, quindi in CE si imposta con le variabili d'ambiente:
+
+```yaml
+OPENPROJECT_PASSWORD__LOGIN: none                     # all | except_sso | none
+OPENPROJECT_PASSWORD__LOGIN__BYPASS__LOGINS: "admin"  # account d'emergenza, separati da spazi
+```
+
+| `PASSWORD__LOGIN` | Chi entra con la password |
+|---|---|
+| `all` (default) | tutti |
+| `except_sso` | chi non ha mai fatto login SSO (gli account locali), più gli account d'emergenza |
+| `none` | solo gli account d'emergenza |
+
+Con `none` la pagina `/login` mostra solo il bottone SSO. L'admin d'emergenza entra da
+**https://localhost:8443/login/internal** (`admin` / `admin` nel lab, cambio password al primo accesso).
+`OPENPROJECT_PASSWORD__LOGIN__BYPASS__PRINCIPAL__IDS` accetta anche id di utenti o gruppi.
+Per riavere il login con password nel lab: `OPENPROJECT_PASSWORD_LOGIN=all docker compose up -d`.
+Nel lab la lista d'emergenza contiene anche `e2e-breakglass`, un admin di test che
+`scripts/e2e-password-login.sh` crea con una password casuale e blocca di nuovo alla fine.
+
+Cosa aggiunge il plugin (il comportamento del core non cambia):
+
+- **access log:** con il login con password limitato, ogni accesso con password scrive `password_login`
+  (`break_glass: true` e livello warn per gli account d'emergenza) e ogni tentativo rifiutato
+  `password_login_failed` (login solo se l'utente esiste, `locked`). Finiscono anche nella pagina admin
+- **niente takeover via SSO:** il core collega un'identità SSO a un utente esistente con lo stesso login
+  (`oauth_allow_remapping_of_existing_users`, attivo di default). Un utente `admin` sull'IdP diventerebbe
+  così l'admin d'emergenza. Il plugin rifiuta quel login (`login_denied`, `reason: break_glass_account`);
+  un'identità già collegata all'account resta valida
+- **avvisi:** all'avvio e in `rake openproject_oidc_login:check` se nessun admin attivo può entrare con la
+  password, se un login d'emergenza non esiste, o se con `none` il plugin SSO è spento (resta solo l'emergenza)
+
+In produzione:
+
+- usa un account d'emergenza dedicato (es. `breakglass`), admin, con password lunga in un vault, senza
+  collegamento SSO; tienilo fuori dall'IdP
+- con `none` il plugin disattivato dal controllo di compatibilità lascia entrare **solo** l'admin d'emergenza:
+  è voluto, ma prova l'accesso d'emergenza dopo ogni upgrade
+- il blocco anti brute force del core (`brute_force_block_after_failed_logins`) vale anche per l'admin
+  d'emergenza: chi conosce il suo login può bloccarlo per qualche minuto. Gli eventi `password_login_failed`
+  lo rendono visibile
+- `/login/internal` è raggiungibile da chiunque: se puoi, limitalo per IP sul reverse proxy
+
 ## Test
 
 ```bash
 cd plugin/openproject-oidc_login
-for t in test/*_test.rb; do ruby -Ilib "$t"; done   # unit test: config, logout, compatibility check, access log
+for t in test/*_test.rb; do ruby -Ilib "$t"; done   # unit test: config, logout, compatibility check, access log, password login
 ```
 
 Contro il lab avviato (`docker compose up -d --build`):
@@ -193,6 +243,7 @@ Contro il lab avviato (`docker compose up -d --build`):
 docker compose exec openproject bash -lc 'cd /app && bundle exec rake openproject_oidc_login:check'
 ./scripts/smoke-test.sh
 ./scripts/e2e-login.sh
+./scripts/e2e-password-login.sh
 ```
 
 La CI (`.github/workflows/compatibility.yml`) fa le stesse cose su OpenProject `18-rc` e `dev`
@@ -203,7 +254,7 @@ che la prossima release del core romperà il plugin.
 
 - ~~**Logout lato IdP (RP-initiated)**~~: fatto (MSL-54). Manca il back-channel logout (logout avviato dall'IdP)
 - **Direct login** (`omniauth_direct_login_provider`): il core cerca i provider in `AuthPlugin` → serve un redirect custom
-- **Disattivazione login con password:** possibile anche in CE, tenendo un admin locale d'emergenza
+- ~~**Disattivazione login con password**~~: fatto (MSL-57), vedi sopra
 - **Overage dei gruppi Entra** via Microsoft Graph
 - ~~Audit log~~: fatto (access log, vedi sopra). Hardening: rate limiting, test di sicurezza sul flusso
 
@@ -228,6 +279,10 @@ I controlli sono in `lib/oidc_login_core/compatibility.rb` e coprono:
 - `AccountController#perform_post_logout(prev_session, prev_user)` e `Users::LoginService#default_retained_keys`
   (metodi privati, patchati con `prepend` per il logout RP-initiated)
 - `Groups::CreateService`, `Groups::UpdateService` (`add_user_ids` / `remove_user_ids`)
+- solo rake/CI, senza spegnere l'SSO se falliscono: `Users::PasswordLogin` (`mode`, `restricted?`, `allowed?`,
+  `bypass?`, `bypass_logins`), `OpenProject::OmniAuth::Authorization.authorize_user`, route `/login/internal`,
+  hook `user_logged_in` con `user`/`request`, risposta 422 di `AccountController#password_authentication`.
+  Se il core li cambia smettono solo gli extra del login d'emergenza (eventi, blocco takeover)
 - `append_content_security_policy_directives`, controller Stimulus `omniauth-direct-login`
 - gem `opf/omniauth-openid-connect`
 - PKCE: `OmniAuth::Strategies::OpenIDConnect#authorize_options` e `#client` (arità 0), `Rack::OAuth2::Client#access_token!`.

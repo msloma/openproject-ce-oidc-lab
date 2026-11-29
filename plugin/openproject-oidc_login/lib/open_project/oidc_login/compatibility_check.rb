@@ -27,6 +27,7 @@ module OpenProject::OidcLogin
     def full_report(root: Rails.root)
       C.run(C.runtime_checks +
             C.route_checks(recognize: method(:recognize)) +
+            C.password_login_checks(recognize: method(:recognize)) +
             C.i18n_checks(exists: ->(key) { I18n.exists?(key, :en) }) +
             C.source_checks(root))
     end

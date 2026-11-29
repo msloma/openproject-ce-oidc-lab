@@ -1,7 +1,8 @@
 # OpenProject CE + Keycloak + openproject-oidc_login, ready for local tests, over HTTPS.
 #
 #   docker compose up -d --build
-#   OpenProject: https://localhost:8443           (admin / admin, change it on first login)
+#   OpenProject: https://localhost:8443           SSO only; emergency admin: admin / admin
+#                at https://localhost:8443/login/internal (change the password on first login)
 #   Keycloak:    https://keycloak.localhost:8443  (admin / admin)
 #   http://...:8080 redirects to https.
 #
@@ -80,6 +81,12 @@ services:
       # in production. The proxy already redirects http -> https.
       OPENPROJECT_HSTS: "false"
       OPENPROJECT_DEFAULT__LANGUAGE: it
+      # SSO only: nobody signs in with a password except the break-glass accounts
+      # (core setting, works in CE). Emergency sign-in: https://localhost:8443/login/internal
+      # e2e-breakglass is a test admin that scripts/e2e-password-login.sh creates and locks again.
+      # OPENPROJECT_PASSWORD_LOGIN=all docker compose up -d   brings password login back.
+      OPENPROJECT_PASSWORD__LOGIN: ${OPENPROJECT_PASSWORD_LOGIN:-none}
+      OPENPROJECT_PASSWORD__LOGIN__BYPASS__LOGINS: "admin e2e-breakglass"
       # Public CAs + lab CA, for back-channel calls to the IdP (Ruby/OpenSSL and curl)
       SSL_CERT_FILE: /certs/ca-bundle.pem
       CURL_CA_BUNDLE: /certs/ca-bundle.pem
