@@ -17,7 +17,7 @@ License: GPL-3.0 (same as OpenProject). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 | Plugin | OpenProject | Ruby | Tested in CI |
 |---|---|---|---|
-| 0.1.x | 18.x | the image's Ruby (>= 3.3) | `18-rc` and nightly `dev`, every push and weekly |
+| 0.1.x | 18.x | the image's Ruby (>= 3.3) | `18` (latest 18.x release) and nightly `dev`, every push and weekly |
 
 On another major version the plugin logs a warning and relies on its compatibility check (below).
 Always run `rake openproject_oidc_login:check` on the new version before upgrading production.
@@ -160,8 +160,10 @@ two private methods it patches for logout), so any core release can break it.
 - **`rake openproject_oidc_login:check`** runs the same checks plus checks on the core source
   (hook calls, group service parameters, translations) and exits non-zero on a failure.
 
-Recommended upgrade: build the new OpenProject version with the plugin in staging, run the rake
-task, test one SSO login, then upgrade production.
+Recommended upgrade: follow [UPGRADE_CHECKLIST.md](UPGRADE_CHECKLIST.md). It lists every core API
+the plugin relies on, the check that covers it and what breaks without it, plus the manual review
+of the release. In the lab repository, `scripts/upgrade-check.sh <version>` runs the automated part
+(rake task, smoke test, end-to-end SSO and emergency admin logins) on any OpenProject image tag.
 
 ## Why not OpenProject's AuthPlugin
 
@@ -172,7 +174,6 @@ callback and provisioning services, which have no such check. No Enterprise code
 
 ## Known limitations
 
-- no PKCE (the OIDC strategy bundled with OpenProject doesn't support it): the client is confidential
 - no back-channel logout (logout started by the IdP)
 - no direct login (skipping the login page)
 - Entra group overage (more than about 200 groups) is not resolved through Microsoft Graph

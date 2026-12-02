@@ -203,6 +203,15 @@ module OidcLoginCore
                     end
                     require_class_method("User", :system)
                   }),
+        Check.new(name: "host_settings",
+                  description: "Setting.protocol, Setting.host_name and Configuration.rails_relative_url_root build the redirect URI",
+                  probe: lambda {
+                    %i[protocol host_name].each do |m|
+                      result = require_class_method("Setting", m)
+                      return result unless result == true
+                    end
+                    require_class_method("OpenProject::Configuration", :rails_relative_url_root)
+                  }),
         Check.new(name: "content_security_policy",
                   description: "ApplicationController#append_content_security_policy_directives",
                   probe: -> { require_instance_method("ApplicationController", :append_content_security_policy_directives, arity: 1) }),
