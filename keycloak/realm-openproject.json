@@ -76,6 +76,106 @@
       "firstName": "Carol",
       "lastName": "NoGroups",
       "credentials": [{ "type": "password", "value": "carol", "temporary": false }]
+    },
+    {
+      "username": "loadtest01",
+      "enabled": true,
+      "email": "loadtest01@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 01",
+      "credentials": [{ "type": "password", "value": "loadtest01", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest02",
+      "enabled": true,
+      "email": "loadtest02@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 02",
+      "credentials": [{ "type": "password", "value": "loadtest02", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest03",
+      "enabled": true,
+      "email": "loadtest03@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 03",
+      "credentials": [{ "type": "password", "value": "loadtest03", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest04",
+      "enabled": true,
+      "email": "loadtest04@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 04",
+      "credentials": [{ "type": "password", "value": "loadtest04", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest05",
+      "enabled": true,
+      "email": "loadtest05@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 05",
+      "credentials": [{ "type": "password", "value": "loadtest05", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest06",
+      "enabled": true,
+      "email": "loadtest06@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 06",
+      "credentials": [{ "type": "password", "value": "loadtest06", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest07",
+      "enabled": true,
+      "email": "loadtest07@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 07",
+      "credentials": [{ "type": "password", "value": "loadtest07", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest08",
+      "enabled": true,
+      "email": "loadtest08@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 08",
+      "credentials": [{ "type": "password", "value": "loadtest08", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest09",
+      "enabled": true,
+      "email": "loadtest09@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 09",
+      "credentials": [{ "type": "password", "value": "loadtest09", "temporary": false }],
+      "groups": ["/op-developers"]
+    },
+    {
+      "username": "loadtest10",
+      "enabled": true,
+      "email": "loadtest10@example.com",
+      "emailVerified": true,
+      "firstName": "Load",
+      "lastName": "Test 10",
+      "credentials": [{ "type": "password", "value": "loadtest10", "temporary": false }],
+      "groups": ["/op-developers"]
     }
   ]
 }

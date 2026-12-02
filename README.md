@@ -7,6 +7,7 @@ Ambiente di test locale per un login OIDC custom su **OpenProject Community Edit
 | OpenProject CE 18 + plugin `openproject-oidc_login` | https://localhost:8443 | solo SSO; admin d'emergenza `admin` / `admin` su https://localhost:8443/login/internal |
 | Keycloak 26 (realm `openproject` importato) | https://keycloak.localhost:8443 | `admin` / `admin` |
 | Utenti di test Keycloak | — | `alice`/`alice` (op-developers, other-team), `bob`/`bob` (op-managers), `carol`/`carol` (nessun gruppo) |
+| Utenti per il load test | — | `loadtest01`…`loadtest10`, password uguale al nome (op-developers) |
 
 Tutto passa da un reverse proxy TLS (nginx, porta 8443); `http://…:8080` fa redirect a https.
 OpenProject gira con `OPENPROJECT_HTTPS=true` e il plugin con `OIDC_LOGIN_ALLOW_HTTP=false`, come in produzione.
@@ -249,6 +250,69 @@ docker compose exec openproject bash -lc 'cd /app && bundle exec rake openprojec
 La CI (`.github/workflows/compatibility.yml`) fa le stesse cose su OpenProject `18-rc` e `dev`
 (nightly) a ogni push/PR e ogni lunedì. Un errore su `dev` non blocca il merge: è il preavviso
 che la prossima release del core romperà il plugin.
+
+## Load test (Gatling)
+
+Un piccolo load test in [`loadtest/`](loadtest) (Gatling, Java, Maven wrapper incluso: serve solo un JDK 17+).
+Di default punta al lab locale; URL, utenti e carico si cambiano con variabili d'ambiente,
+quindi gira anche contro un altro ambiente (staging, collaudo, ...).
+
+```bash
+cd loadtest
+./mvnw gatling:test                                  # lab locale: 5 utenti per scenario in 10 s
+LOADTEST_USERS=50 LOADTEST_RAMP_SECONDS=60 ./mvnw gatling:test
+```
+
+Il report HTML finisce in `loadtest/target/gatling/<simulazione>-<data>/index.html`. Il comando esce con
+errore se le asserzioni falliscono (richieste fallite oltre la soglia o p95 troppo alto), quindi va bene anche in CI.
+
+| Scenario | Cosa fa | Serve |
+|---|---|---|
+| `public` | pagina `/login` (con il bottone SSO) e `/oidc_login/start` | niente |
+| `sso` | login SSO completo come un browser: start page e CSRF, redirect all'IdP (PKCE), form di login dell'IdP, callback, `api/v3/users/me` (verifica l'utente), `/my/page`, API progetti e work package, logout presso l'IdP | utenti dell'IdP; il form deve essere quello di **Keycloak** (`#kc-form-login`) |
+| `api` | API v3 con API key (`apikey:<chiave>` in basic auth): utente, progetti, work package | `LOADTEST_API_KEY` |
+
+| Variabile | Default | Note |
+|---|---|---|
+| `LOADTEST_BASE_URL` | `https://localhost:8443` | URL di OpenProject |
+| `LOADTEST_SCENARIOS` | `public,sso` | separati da virgola: `public`, `sso`, `api` |
+| `LOADTEST_USERS` | `5` | utenti virtuali **per scenario**; ognuno esegue lo scenario una volta |
+| `LOADTEST_RAMP_SECONDS` | `10` | durata della rampa in cui arrivano gli utenti |
+| `LOADTEST_SSO_USERS` | `loadtest01:loadtest01,…,loadtest10:loadtest10` | `utente:password` dell'IdP, usati a turno. Servono **almeno tanti account quanti utenti virtuali `sso` contemporanei** (vedi sotto) |
+| `LOADTEST_API_KEY` | — | API key di un utente OpenProject (*Account → Token di accesso → API*) |
+| `LOADTEST_HOST_ALIASES` | `keycloak.localhost=127.0.0.1` | `host=ip`, come `/etc/hosts`, solo per Gatling. Nel lab `keycloak.localhost` può non risolversi sul tuo host; per un ambiente vero non serve (non fa niente se il nome non compare) |
+| `LOADTEST_MAX_FAILED_PCT` | `0` | asserzione: % massima di richieste fallite |
+| `LOADTEST_MAX_P95_MS` | `5000` | asserzione: 95° percentile dei tempi di risposta, in ms |
+
+Le stesse impostazioni valgono anche come system property (`./mvnw gatling:test -DLOADTEST_USERS=20`).
+Gatling non verifica i certificati TLS, quindi la CA del lab non va importata da nessuna parte.
+
+Contro un altro ambiente:
+
+```bash
+# OpenProject con Keycloak: utenti di test creati apposta sull'IdP
+LOADTEST_BASE_URL=https://openproject.staging.example.com \
+LOADTEST_SSO_USERS='lt-user1:secret1,lt-user2:secret2' \
+LOADTEST_USERS=20 LOADTEST_RAMP_SECONDS=60 ./mvnw gatling:test
+
+# Entra ID (o un IdP con MFA): il form di login non è automatizzabile, usa pagine pubbliche + API key
+LOADTEST_BASE_URL=https://openproject.example.com LOADTEST_SCENARIOS=public,api \
+LOADTEST_API_KEY=... ./mvnw gatling:test
+```
+
+Da sapere prima di lanciarlo fuori dal lab:
+- il logout di OpenProject chiude **tutte** le sessioni dell'utente (`drop_old_sessions_on_logout`, attivo di
+  default): due utenti virtuali che usano lo stesso account nello stesso momento si buttano fuori a vicenda
+  (401 sulle API). Il test avvisa all'avvio se `LOADTEST_USERS` supera gli account disponibili. Nel lab ci sono
+  `loadtest01`…`loadtest10` (password uguale al nome, gruppo `op-developers`)
+- ogni utente virtuale dello scenario `sso` fa un login vero: crea una sessione sull'IdP e su OpenProject,
+  una riga `login_succeeded` + `logout` nell'access log (con user agent `openproject-oidc-lab-loadtest (Gatling)`,
+  così si filtrano) e, al primo accesso, l'utente OpenProject (JIT)
+- usa utenti di test dedicati: con molti login in poco tempo la protezione brute force dell'IdP
+  (in Keycloak *Brute Force Detection*) può bloccarli; i login falliti la fanno scattare prima
+- l'API key si attiva in *Amministrazione → API e webhook → API* ("Abilita token di accesso API REST")
+- avvisa chi gestisce l'ambiente: anche un test piccolo si vede nei log e nelle metriche
+- `GATLING_HTTP_LOG=DEBUG` stampa le richieste fallite con la risposta, `TRACE` tutte
 
 ## Cosa manca (TODO prima di andare in produzione)
 
