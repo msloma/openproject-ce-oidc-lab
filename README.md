@@ -247,7 +247,7 @@ docker compose exec openproject bash -lc 'cd /app && bundle exec rake openprojec
 ./scripts/e2e-password-login.sh
 ```
 
-La CI (`.github/workflows/compatibility.yml`) fa le stesse cose su OpenProject `18-rc` e `dev`
+La CI (`.github/workflows/compatibility.yml`) fa le stesse cose su OpenProject `18` (ultima 18.x stabile) e `dev`
 (nightly) a ogni push/PR e ogni lunedì. Un errore su `dev` non blocca il merge: è il preavviso
 che la prossima release del core romperà il plugin.
 
@@ -334,7 +334,12 @@ Per non scoprirlo al primo login fallito:
 - **`rake openproject_oidc_login:check`** esegue gli stessi controlli più quelli sul sorgente del
   core (chiamate degli hook, parametri dei servizi gruppi, traduzioni, controller Stimulus) ed
   esce con errore se uno fallisce. Lancialo sulla nuova versione (es. in staging) prima di aggiornare la produzione.
-- **La CI** lo esegue su `18-rc` e `dev`, poi fa smoke test e login end-to-end contro Keycloak.
+- **La CI** lo esegue su `18` e `dev`, poi fa smoke test e login end-to-end contro Keycloak.
+
+- **Checklist di upgrade:** [`UPGRADE_CHECKLIST.md`](plugin/openproject-oidc_login/UPGRADE_CHECKLIST.md)
+  (in inglese) elenca ogni API del core, il controllo che la copre e cosa si rompe se cambia, più la revisione
+  manuale della release. `./scripts/upgrade-check.sh <versione>` (es. `18.0.0`, `19-rc`, `dev`) ne esegue la parte
+  automatica: build del lab su quella versione, rake, smoke test, e2e SSO ed e2e admin d'emergenza, con riepilogo.
 
 I controlli sono in `lib/oidc_login_core/compatibility.rb` e coprono:
 - route `/auth/:provider/callback` → `OmniAuthLoginController#callback`
@@ -348,10 +353,11 @@ I controlli sono in `lib/oidc_login_core/compatibility.rb` e coprono:
   hook `user_logged_in` con `user`/`request`, risposta 422 di `AccountController#password_authentication`.
   Se il core li cambia smettono solo gli extra del login d'emergenza (eventi, blocco takeover)
 - `append_content_security_policy_directives`, controller Stimulus `omniauth-direct-login`
+- `Setting.protocol`, `Setting.host_name`, `OpenProject::Configuration.rails_relative_url_root` (redirect URI)
 - gem `opf/omniauth-openid-connect`
 - PKCE: `OmniAuth::Strategies::OpenIDConnect#authorize_options` e `#client` (arità 0), `Rack::OAuth2::Client#access_token!`.
   Se la strategy smettesse di chiamarli, il client Keycloak del lab (che richiede PKCE) farebbe fallire l'e2e in CI
 - `OmniAuth::FlexibleBuilder` / `FlexibleStrategyClass` (modulo `auth_plugins`): estende `OmniAuth::Strategies::OpenIDConnect`
   e quindi anche la nostra sottoclasse; `OidcLoginCore::Strategy.new` lo aggira (vedi commento nel codice)
 
-Scritto e verificato sul codice sorgente di OpenProject `dev` del 27/11/2026 (serie 18.x).
+Scritto sul codice sorgente di OpenProject `dev` del 27/11/2026, verificato su OpenProject 18.0.0 il 02/12/2026.

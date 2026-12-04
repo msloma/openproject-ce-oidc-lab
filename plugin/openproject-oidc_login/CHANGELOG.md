@@ -6,6 +6,13 @@ configuration in a way that needs action.
 
 ## Unreleased
 
+### Added
+- `UPGRADE_CHECKLIST.md`: the core APIs the plugin relies on, the check covering each one and the
+  manual review to do before upgrading OpenProject. A unit test keeps it in step with the code.
+- `host_settings` compatibility check (`Setting.protocol`, `Setting.host_name`,
+  `OpenProject::Configuration.rails_relative_url_root`, used for the redirect URI).
+- Verified on OpenProject 18.0.0. The lab and CI use the stable `18` image instead of `18-rc`.
+
 ## 0.1.0 - 2026-11-28
 
 First packaged release, tested on OpenProject 18.

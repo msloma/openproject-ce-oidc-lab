@@ -23,7 +23,7 @@ name: op-oidc-lab
 services:
   certs:
     # Reuses the OpenProject base image (openssl + public CAs, already pulled for the build)
-    image: openproject/openproject:${OPENPROJECT_VERSION:-18-rc}
+    image: openproject/openproject:${OPENPROJECT_VERSION:-18}
     entrypoint: ["sh", "/gen-certs.sh"]
     volumes:
       - ./docker/certs/gen-certs.sh:/gen-certs.sh:ro
@@ -65,7 +65,7 @@ services:
       context: .
       dockerfile: docker/Dockerfile
       args:
-        OPENPROJECT_VERSION: ${OPENPROJECT_VERSION:-18-rc}
+        OPENPROJECT_VERSION: ${OPENPROJECT_VERSION:-18}
     image: op-oidc-lab/openproject:local
     depends_on:
       certs:

@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - openproject_version: "18-rc"
+          - openproject_version: "18"
             experimental: false
           - openproject_version: "dev"
             experimental: true
