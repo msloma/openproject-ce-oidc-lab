@@ -44,6 +44,12 @@ module OpenProject::OidcLogin
           SWD.url_builder = URI::HTTP
         end
 
+        # Per-IP limits on /oidc_login/start, /auth/oidc_login and the callback
+        # (OIDC_LOGIN_RATE_LIMIT*), checked before OmniAuth does any work.
+        app.config.middleware.use OidcLoginCore::RateLimit::Middleware,
+                                  store: OidcLoginCore::RateLimit::CacheStore.new(-> { Rails.cache }),
+                                  logger: -> { Rails.logger }
+
         app.config.middleware.use ::OmniAuth::Builder do
           provider OidcLoginCore::Strategy, OidcLoginCore::Config.strategy_options
         end

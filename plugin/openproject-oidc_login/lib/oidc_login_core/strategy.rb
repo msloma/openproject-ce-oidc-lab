@@ -3,6 +3,7 @@
 require "base64"
 require "json"
 require "omniauth/openid_connect"
+require_relative "id_token_checks"
 
 module OidcLoginCore
   # OmniAuth strategy built on the OIDC strategy already bundled with OpenProject
@@ -11,7 +12,8 @@ module OidcLoginCore
   #   * merged id_token + userinfo claims in extra.raw_info (Entra puts groups and
   #     oid only in the id_token, Keycloak can put them in both)
   #   * lazy redirect_uri + AuthProvider record creation (needs the database)
-#   * PKCE S256 (see Pkce), which the opf strategy does not support
+  #   * PKCE S256 (see Pkce), which the opf strategy does not support
+  #   * id_token azp and iat checks (see IdTokenChecks)
   #
   # Its auth hash is consumed by OpenProject core's OmniAuthLoginController via
   # the regular /auth/:provider/callback route.
@@ -44,6 +46,9 @@ module OidcLoginCore
       return fail!(:oidc_login_unavailable) unless Config.enabled?
 
       prepare!
+      # Lets the after-login hook tell a user or identity link created by this
+      # callback (JIT provisioning) from an existing one.
+      env[AccessLog::CALLBACK_STARTED_KEY] = Time.now
       AccessLog.take_denial # drop a reason left over by an earlier request on this thread
       # Always taken out of the session: a verifier is valid for one code only.
       # Not handed to the client here: the client must be built after the
@@ -112,6 +117,16 @@ module OidcLoginCore
     end
 
     private
+
+    # The opf strategy's id_token check (signature, iss, aud, exp, nonce), then
+    # ours (azp, iat), see IdTokenChecks. Private in the opf gem: the
+    # id_token_verification compatibility check and test/callback_security_test.rb
+    # catch a rename.
+    def verify_id_token!
+      result = super
+      IdTokenChecks.verify!(id_token.raw_attributes, client_id: options.client_options.identifier)
+      result
+    end
 
     # The callback ended without a logged outcome:
     #   * an auth hash was built, so core's callback controller ran but

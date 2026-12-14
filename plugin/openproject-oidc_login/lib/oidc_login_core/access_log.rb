@@ -15,11 +15,17 @@ module OidcLoginCore
   #   login_denied     IdP login fine, but OpenProject refused the user
   #                    (locked, registration disabled, invalid attributes, ...)
   #   logout           session ended (idp: true when the IdP session is ended too)
+  #   user_created     first SSO login created the OpenProject user (JIT)
+  #   identity_linked  first SSO login linked the IdP identity to an existing
+  #                    OpenProject user (same login or e-mail, invitation)
   #   groups_synced    managed group memberships changed during login
+  #                    (added, removed, and created for groups made on the fly)
   #   password_login   password sign-in while password login is restricted
   #                    (OPENPROJECT_PASSWORD__LOGIN=none or except_sso), e.g. the
   #                    emergency admin. break_glass: true for bypass accounts
   #   password_login_failed  refused password sign-in while it is restricted
+  #   rate_limited     too many requests to the SSO endpoints from one IP
+  #                    (once per window, see RateLimit)
   #
   # Personal data is limited to what an access log needs: user id, login, external
   # id (sub/oid), IP address and user agent. No e-mail, no tokens, no claims.
@@ -40,11 +46,14 @@ module OidcLoginCore
     # callback wrapper does not log it a second time.
     LOGGED_KEY = "oidc_login.access_logged"
 
+    # rack env key: when the callback started (see Strategy#callback_phase).
+    CALLBACK_STARTED_KEY = "oidc_login.callback_started_at"
+
     # Thread-local reason for a refusal decided inside core's callback (see
     # #note_denial), read back by the strategy when it logs login_denied.
     DENIAL_KEY = :oidc_login_denial_reason
 
-    WARN_EVENTS = %w[login_failed login_denied password_login_failed].freeze
+    WARN_EVENTS = %w[login_failed login_denied password_login_failed rate_limited].freeze
 
     @sinks = {}
 

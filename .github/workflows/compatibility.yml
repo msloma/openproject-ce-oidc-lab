@@ -1,9 +1,10 @@
 # Upgrade safety net for the openproject-oidc_login plugin.
 #
-#   unit           plain-Ruby tests (config, logout, compatibility machinery)
+#   unit           plain-Ruby tests (config, logout, compatibility machinery, rate limit)
 #   openproject    builds the lab image from the packaged gem on each OpenProject version, boots it with
 #                  Keycloak, runs `rake openproject_oidc_login:check`, the smoke test and
-#                  an end-to-end SSO login (scripts/e2e-login.sh).
+#                  an end-to-end SSO login (scripts/e2e-login.sh), and the security tests
+#                  (test/callback_security_test.rb in the container, scripts/e2e-security.sh).
 #
 # The `dev` image is OpenProject's nightly build: a failure there is an early
 # warning for the next release and does not block merging. The weekly schedule
@@ -62,6 +63,8 @@ jobs:
       - name: Build the gem and use its contents for the image
         run: |
           cd plugin/openproject-oidc_login
+          # Tests are not in the gem: keep them for the steps that run them in the container.
+          cp -r test "$RUNNER_TEMP/plugin-tests"
           gem build openproject-oidc_login.gemspec --output "$RUNNER_TEMP/plugin.gem"
           gem unpack "$RUNNER_TEMP/plugin.gem" --target "$RUNNER_TEMP/unpacked"
           cd ..
@@ -98,6 +101,18 @@ jobs:
 
       - name: Password login off, emergency admin
         run: ./scripts/e2e-password-login.sh
+
+      # The OIDC gems come from the OpenProject image: on dev this catches a gem
+      # update that stops refusing bad tokens.
+      - name: Callback security tests (state, nonce, tampered tokens, issuer, audience)
+        run: |
+          docker compose cp "$RUNNER_TEMP/plugin-tests/callback_security_test.rb" openproject:/tmp/callback_security_test.rb
+          docker compose exec -T openproject bash -lc \
+            'cd /app && bundle exec ruby -Ivendor/plugins/openproject-oidc_login/lib /tmp/callback_security_test.rb'
+
+      # Last: it fills the rate limit window (then waits for it to end).
+      - name: Security end-to-end (CSRF, state, replay, rate limit)
+        run: ./scripts/e2e-security.sh
 
       - name: Logs on failure
         if: failure()

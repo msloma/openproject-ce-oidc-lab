@@ -121,6 +121,9 @@ All variables start with `OIDC_LOGIN_`.
 | `ACCESS_LOG` | `true` | `false` turns off log lines and stored events |
 | `ACCESS_LOG_DB` | `true` | `false` = log lines only, no table or admin page data |
 | `ACCESS_LOG_RETENTION_DAYS` | `90` | older stored events are deleted (at most hourly); `0` keeps all |
+| `RATE_LIMIT` | `true` | per-IP rate limit on the SSO endpoints, see [SECURITY.md](SECURITY.md) |
+| `RATE_LIMIT_START` | `60/60` | requests / seconds per IP on `/oidc_login/start` and `/auth/oidc_login` |
+| `RATE_LIMIT_CALLBACK` | `60/60` | requests / seconds per IP on `/auth/oidc_login/callback` |
 | `COMPATIBILITY_CHECK` | `disable` | what to do at boot when the core is incompatible: `disable`, `strict`, `warn`, `off` |
 | `ALLOW_HTTP` | `false` | development only: allow an `http://` issuer |
 
@@ -140,13 +143,23 @@ Each SSO event writes one line to the OpenProject log, tagged for log shippers:
 | `login_failed` | warn | error in the OIDC flow: missing or forged `state`, CSRF, IdP error, invalid token (`reason`, `phase`) |
 | `login_denied` | warn | IdP login fine, but OpenProject refused the user (locked, registration disabled, invalid attributes) |
 | `logout` | info | SSO session ended; `idp: true` when the IdP session was ended too |
-| `groups_synced` | info | managed group memberships changed (`added`, `removed`) |
+| `user_created` | info | first SSO login created the OpenProject user (just-in-time) |
+| `identity_linked` | info | first SSO login linked the IdP identity to an existing user (same login or e-mail, invitation) |
+| `groups_synced` | info | managed group memberships changed (`added`, `removed`, and `created` for groups made on the fly) |
+| `rate_limited` | warn | too many requests to the SSO endpoints from one IP (once per window) |
 
 Personal data is limited to user id, login, external id, IP address and user agent: no e-mail,
 tokens or claims. Wrong passwords never reach OpenProject; they stay in the IdP's own logs.
 
 Events are also stored in the `oidc_login_access_events` table and shown to admins in
 **Administration > Authentication > SSO access log**, filterable by event and login.
+
+## Security
+
+[SECURITY.md](SECURITY.md) lists what protects the login flow (state, nonce, PKCE, id_token
+checks, CSRF, rate limiting), the security tests and the results of the last run. On top of the
+checks of the bundled OIDC gem, the plugin refuses id_tokens whose `azp` is another client (or
+that have several audiences and no `azp`) and id_tokens issued in the future.
 
 ## Upgrading OpenProject
 
@@ -186,7 +199,9 @@ gem build openproject-oidc_login.gemspec            # builds openproject-oidc_lo
 ```
 
 The [lab repository](https://github.com/msloma/openproject-ce-oidc-lab) runs OpenProject with
-Keycloak in Docker, with smoke and end-to-end login tests (`scripts/e2e-login.sh`).
+Keycloak in Docker, with smoke and end-to-end login tests (`scripts/e2e-login.sh`) and security
+tests (`scripts/e2e-security.sh`). `test/callback_security_test.rb` needs the OIDC gems OpenProject
+bundles: it skips without them, see the file for how to run it.
 
 ### Releasing
 
