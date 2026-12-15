@@ -6,8 +6,8 @@ module OidcLogin
     self.table_name = "oidc_login_access_events"
 
     COLUMNS = %i[event user_id login uid ip user_agent reason request_id].freeze
-    EVENTS = %w[login_succeeded login_failed login_denied logout groups_synced
-                password_login password_login_failed].freeze
+    EVENTS = %w[login_succeeded login_failed login_denied logout user_created identity_linked
+                groups_synced password_login password_login_failed rate_limited].freeze
 
     belongs_to :user, optional: true
 

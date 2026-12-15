@@ -67,6 +67,12 @@ plugin_enabled_at_boot() {
   op_exec 'bundle exec rails runner "c = OidcLoginCore::Compatibility; abort(%(disabled: #{c.blocked_reason})) if c.blocked?; puts :enabled"'
 }
 
+# The in-process callback security tests, on the OIDC gems this OpenProject version bundles.
+callback_security() {
+  docker compose cp "$PLUGIN_DIR/test/callback_security_test.rb" openproject:/tmp/callback_security_test.rb &&
+    op_exec 'bundle exec ruby -Ivendor/plugins/openproject-oidc_login/lib /tmp/callback_security_test.rb'
+}
+
 # Production images ship without frontend sources, so the rake task skips this check.
 # Fetch the controller from the opf/openproject tag the image was built from.
 stimulus_from_github() {
@@ -104,6 +110,8 @@ stimulus_from_github() {
   step "smoke test" ./scripts/smoke-test.sh
   step "e2e SSO login, group sync, logout" ./scripts/e2e-login.sh
   step "e2e password login off, emergency admin" ./scripts/e2e-password-login.sh
+  step "callback security tests (state, nonce, tokens) on the bundled gems" callback_security
+  step "e2e security: CSRF, state, replay, rate limit" ./scripts/e2e-security.sh
 
   echo
   echo "=== Summary (OpenProject $VERSION)"

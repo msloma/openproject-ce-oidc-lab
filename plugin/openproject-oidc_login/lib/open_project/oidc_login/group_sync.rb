@@ -12,7 +12,8 @@ module OpenProject::OidcLogin
       @claim_values = claim_values
     end
 
-    # Returns { added: [names], removed: [names] } of the changes that succeeded,
+    # Returns { added: [names], removed: [names], created: [names] } of the
+    # changes that succeeded (created: groups made on the fly, also in added),
     # or nil when nothing is managed.
     def call
       prefix = OidcLoginCore::Config.group_prefix
@@ -20,10 +21,10 @@ module OpenProject::OidcLogin
 
       wanted = OidcLoginCore::Config.managed_group_names(claim_values)
       current = user.groups.where("lastname LIKE ?", "#{Group.sanitize_sql_like(prefix)}%").to_a
-      changes = { added: [], removed: [] }
+      changes = { added: [], removed: [], created: [] }
 
       (wanted - current.map(&:name)).each do |name|
-        group = Group.find_by(lastname: name) || create_group(name)
+        group = Group.find_by(lastname: name) || create_group(name)&.tap { changes[:created] << name }
         changes[:added] << name if group && update(group, add_user_ids: [user.id])
       end
 

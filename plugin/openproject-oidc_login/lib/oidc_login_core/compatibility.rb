@@ -241,6 +241,16 @@ module OidcLoginCore
                     end
                     require_class_method("OpenIDConnect::Discovery::Provider::Config", :discover!)
                   }),
+        # Extra id_token checks (azp, iat) run after the gem's own, see IdTokenChecks.
+        Check.new(name: "id_token_verification",
+                  description: "opf strategy #verify_id_token! and #id_token (private), extra azp/iat checks",
+                  probe: lambda {
+                    %i[verify_id_token! id_token].each do |m|
+                      result = require_instance_method("OmniAuth::Strategies::OpenIDConnect", m, arity: 0)
+                      return result unless result == true
+                    end
+                    true
+                  }),
         # PKCE: the code_challenge is added to the strategy's authorize options,
         # the code_verifier to rack-oauth2's token request (see Pkce).
         Check.new(name: "pkce_hooks",

@@ -126,6 +126,8 @@ servizi di provisioning del core, che non hanno questo controllo. Il codice Ente
 | `POST_LOGOUT_REDIRECT_URI` | home di OP | va registrato sull'IdP |
 | `ALLOW_HTTP` | `false` | **solo dev**: discovery su http |
 | `ACCESS_LOG` | `true` | una riga JSON per ogni evento SSO nel log di OpenProject, più la pagina admin (vedi sotto) |
+| `RATE_LIMIT` | `true` | limite di richieste per IP sugli endpoint SSO (vedi [Sicurezza del login](#sicurezza-del-login)) |
+| `RATE_LIMIT_START` / `RATE_LIMIT_CALLBACK` | `60/60` / `60/60` | richieste / secondi per IP su `/oidc_login/start` + `/auth/oidc_login` e sulla callback |
 | `COMPATIBILITY_CHECK` | `disable` | cosa fare all'avvio se il core non è compatibile: `disable`, `strict`, `warn`, `off` (vedi sotto) |
 
 ## PKCE
@@ -162,7 +164,10 @@ Ogni evento SSO scrive una riga nel log di OpenProject (stdout nel container), c
 | `login_failed` | warn | errore nel flusso OIDC: `state` mancante o falsificato, CSRF, errore dell'IdP, token o id_token non validi, plugin disattivato (`reason`, `phase`) |
 | `login_denied` | warn | login all'IdP riuscito ma OpenProject rifiuta l'utente (bloccato, registrazione disattivata, attributi non validi) |
 | `logout` | info | logout di una sessione SSO; `idp: true` se è stata chiusa anche la sessione IdP |
-| `groups_synced` | info | membership dei gruppi gestiti cambiate al login (`added`, `removed`) |
+| `user_created` | info | primo login SSO: utente OpenProject creato (JIT) |
+| `identity_linked` | info | primo login SSO: identità dell'IdP collegata a un utente già esistente (stesso login o e-mail, invito) |
+| `groups_synced` | info | membership dei gruppi gestiti cambiate al login (`added`, `removed`; `created` per i gruppi creati al volo) |
+| `rate_limited` | warn | troppe richieste agli endpoint SSO dallo stesso IP (una riga per finestra) |
 | `password_login` | info, warn se `break_glass` | accesso con password mentre il login con password è limitato (`provider: password`) |
 | `password_login_failed` | warn | accesso con password rifiutato mentre è limitato (vedi sotto) |
 
@@ -183,6 +188,37 @@ La tabella arriva con una migration del plugin. Su un database esistente la appl
 `rake db:migrate` (l'immagine Docker all-in-one lo esegue a ogni avvio). Su un database nuovo
 OpenProject carica solo lo schema del core (`db:schema:load`): il plugin aggancia quel task e
 applica subito le proprie migration, così il seed del primo avvio non si ferma.
+
+## Sicurezza del login
+
+Cosa protegge il flusso SSO, i test di sicurezza e i risultati dell'ultima esecuzione sono in
+[`SECURITY.md`](plugin/openproject-oidc_login/SECURITY.md) (in inglese). In breve:
+
+- **state, nonce, PKCE, firma e claim dell'id_token** li controllano la strategy opf e le gem OIDC
+  incluse in OpenProject. Il plugin aggiunge due controlli che le gem non fanno: `azp` deve essere il
+  nostro client (obbligatorio se il token ha più audience) e `iat` non può essere nel futuro (oltre 60 s)
+- **CSRF:** `/auth/oidc_login` accetta solo POST con token CSRF di Rails; la callback è protetta dallo `state`
+- **rate limit per IP** su `/oidc_login/start`, `/auth/oidc_login` (60 al minuto) e sulla callback (60 al minuto):
+  oltre il limite risponde 429 con `Retry-After` e scrive `rate_limited` nell'access log. Contatori in
+  `Rails.cache` (memcached nell'immagine all-in-one, condiviso tra i worker); se la cache non risponde
+  la richiesta passa. Con molti utenti dietro lo stesso IP (NAT, proxy) alza i limiti. Non sostituisce la
+  protezione brute force dell'IdP: la password si inserisce lì
+- **audit:** oltre a login, errori e logout, l'access log registra la creazione degli utenti (`user_created`),
+  il collegamento a utenti esistenti (`identity_linked`) e i gruppi creati (`groups_synced` → `created`)
+
+Test:
+
+```bash
+./scripts/e2e-security.sh   # contro il lab: CSRF, state, login CSRF, replay di callback e code, audit, rate limit
+docker compose cp plugin/openproject-oidc_login/test/callback_security_test.rb openproject:/tmp/
+docker compose exec openproject bash -lc \
+  'cd /app && bundle exec ruby -Ivendor/plugins/openproject-oidc_login/lib /tmp/callback_security_test.rb'
+```
+
+Il secondo esegue nel container, sulle gem OIDC di quella versione di OpenProject, 22 casi con un IdP
+finto: state, nonce, token ripetuti o manomessi, `alg: none`, chiave sbagliata, issuer, audience, `azp`,
+`exp`, `iat`. `e2e-security.sh` riempie il limite di `/oidc_login/start` e poi aspetta la fine della
+finestra (fino a 60 s); `E2E_SKIP_RATE_LIMIT=1` salta quella parte.
 
 ## Login con password spento e admin d'emergenza
 
@@ -235,7 +271,7 @@ In produzione:
 
 ```bash
 cd plugin/openproject-oidc_login
-for t in test/*_test.rb; do ruby -Ilib "$t"; done   # unit test: config, logout, compatibility check, access log, password login
+for t in test/*_test.rb; do ruby -Ilib "$t"; done   # unit test: config, logout, compatibility check, access log, password login, rate limit
 ```
 
 Contro il lab avviato (`docker compose up -d --build`):
@@ -245,6 +281,7 @@ docker compose exec openproject bash -lc 'cd /app && bundle exec rake openprojec
 ./scripts/smoke-test.sh
 ./scripts/e2e-login.sh
 ./scripts/e2e-password-login.sh
+./scripts/e2e-security.sh
 ```
 
 La CI (`.github/workflows/compatibility.yml`) fa le stesse cose su OpenProject `18` (ultima 18.x stabile) e `dev`
@@ -320,7 +357,8 @@ Da sapere prima di lanciarlo fuori dal lab:
 - **Direct login** (`omniauth_direct_login_provider`): il core cerca i provider in `AuthPlugin` → serve un redirect custom
 - ~~**Disattivazione login con password**~~: fatto (MSL-57), vedi sopra
 - **Overage dei gruppi Entra** via Microsoft Graph
-- ~~Audit log~~: fatto (access log, vedi sopra). Hardening: rate limiting, test di sicurezza sul flusso
+- ~~Audit log~~: fatto (access log, vedi sopra)
+- ~~Hardening: rate limiting, test di sicurezza sul flusso~~: fatto (MSL-60), vedi [Sicurezza del login](#sicurezza-del-login)
 
 ## Rischio di upgrade
 

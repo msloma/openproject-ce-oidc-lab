@@ -7,11 +7,25 @@ configuration in a way that needs action.
 ## Unreleased
 
 ### Added
+- Per-IP rate limit on `/oidc_login/start`, `/auth/oidc_login` and the callback
+  (`OIDC_LOGIN_RATE_LIMIT`, `OIDC_LOGIN_RATE_LIMIT_START`, `OIDC_LOGIN_RATE_LIMIT_CALLBACK`, default
+  60 requests a minute each). Over the limit: 429 with `Retry-After` and a `rate_limited` access log event.
+- Access log events `user_created` (just-in-time user creation) and `identity_linked` (IdP identity
+  linked to an existing user); `groups_synced` lists groups created on the fly under `created`.
+- `SECURITY.md`: protections of the login flow, security tests and results.
+- Security tests: `test/callback_security_test.rb` (in-process, against the OIDC gems OpenProject
+  bundles) and, in the lab, `scripts/e2e-security.sh`. Both run in CI and in `scripts/upgrade-check.sh`.
+- `id_token_verification` compatibility check.
 - `UPGRADE_CHECKLIST.md`: the core APIs the plugin relies on, the check covering each one and the
   manual review to do before upgrading OpenProject. A unit test keeps it in step with the code.
 - `host_settings` compatibility check (`Setting.protocol`, `Setting.host_name`,
   `OpenProject::Configuration.rails_relative_url_root`, used for the redirect URI).
 - Verified on OpenProject 18.0.0. The lab and CI use the stable `18` image instead of `18-rc`.
+
+### Security
+- id_tokens whose `azp` is another client, or with several audiences and no `azp`, are refused
+  (OIDC Core 3.1.3.7). So are id_tokens with an `iat` more than 60 s in the future. The bundled
+  gem checked neither.
 
 ## 0.1.0 - 2026-11-28
 

@@ -29,6 +29,8 @@ The script builds the lab image on that version, starts it with Keycloak, then r
 | `scripts/smoke-test.sh` | discovery over TLS, plugin loaded, login button on `/login` |
 | `scripts/e2e-login.sh` | a real SSO login (PKCE, JIT provisioning, group sync), logout at the IdP, access log |
 | `scripts/e2e-password-login.sh` | password login off, emergency admin, password events in the access log |
+| `test/callback_security_test.rb` in the container | state, nonce, replayed or tampered id_tokens, wrong issuer or audience are still refused by the OIDC gems this version bundles (`opf/omniauth-openid-connect`, `openid_connect`, `json-jwt`), see [SECURITY.md](SECURITY.md) |
+| `scripts/e2e-security.sh` | CSRF on the request phase, forged state, login CSRF, replayed callback and code, rate limit, JIT audit event |
 
 It ends with a summary and writes it to `upgrade-check-<version>.log`. Any `FAIL` means: do not
 upgrade production with this plugin version. CI runs the same checks on every push and weekly
@@ -95,6 +97,7 @@ the end-to-end scripts would notice.
 | `Users::LoginService#default_retained_keys` (private) | keeping the `id_token` across session reset | `login_session_retention` | boot | logout at IdP without `id_token_hint` |
 | gem `opf/omniauth-openid-connect`: `OmniAuth::Strategies::OpenIDConnect` (`request_phase`, `callback_phase`, `user_info`, `access_token`), `OpenIDConnect::Discovery::Provider::Config.discover!` | the OIDC flow itself | `openid_connect_strategy` | boot | SSO login fails |
 | same gem: `#authorize_options`, `#client` (arity 0), `Rack::OAuth2::Client#access_token!` | PKCE S256 | `pkce_hooks` | boot | IdPs that require PKCE reject the login |
+| same gem: `#verify_id_token!`, `#id_token` (private, arity 0) | extra id_token checks (`azp`, `iat`) after the gem's own | `id_token_verification` | boot | tokens for another client that also list ours as audience, or with a future `iat`, are accepted |
 | `Users::PasswordLogin` (`mode`, `restricted?`, `none?`, `allowed?`, `bypass?`, `bypass_logins`) | emergency admin extras | `password_login_policy` | rake | no password events, no takeover guard |
 | `OpenProject::OmniAuth::Authorization.authorize_user` | refusing SSO takeover of the emergency admin | `sso_authorization_callbacks` | rake | takeover guard off |
 | route `/login/internal` → `account#internal_login` | emergency sign-in page | `internal_login_route` | rake | emergency admin cannot sign in from that URL |

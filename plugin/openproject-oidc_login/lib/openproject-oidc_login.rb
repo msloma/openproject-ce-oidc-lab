@@ -14,6 +14,8 @@ require_relative "oidc_login_core/access_log"
 require_relative "oidc_login_core/password_login"
 require_relative "oidc_login_core/logout"
 require_relative "oidc_login_core/pkce"
+require_relative "oidc_login_core/rate_limit"
+require_relative "oidc_login_core/id_token_checks"
 require_relative "oidc_login_core/strategy"
 
 require "open_project/oidc_login"
